@@ -151,6 +151,14 @@ The browser preview and API prompt share camera definitions. Azimuth snaps aroun
 
 ## 🚀 快速开始 / Quick Start
 
+**Windows 一键安装 / One-click setup** · 双击 `run_zh.bat` 或 `run_en.bat`，首次运行自动安装依赖并打开浏览器。
+Double-click either launcher to set up Python and open the app.
+
+**Docker Compose** · `docker compose up -d --build` → [http://127.0.0.1:7860](http://127.0.0.1:7860)
+
+两种方式都可无密钥预览。生成图片前请设置 `DASHSCOPE_API_KEY`，详见[部署指南 / Deployment guide](DEPLOYMENT.md)。
+Both support preview without a key. Set `DASHSCOPE_API_KEY` before launch to generate images.
+
 ### 方式一：API 调用（推荐）✅
 
 > 启动快、无需 GPU ｜ Fast startup, no GPU needed

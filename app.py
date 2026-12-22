@@ -34,7 +34,13 @@ def main():
 
     from core import combined_css
     app = build_ui()
-    app.launch(head=THREE_JS_HEAD, theme=gr.themes.Soft(), css=combined_css(), show_error=False)
+    app.launch(
+        head=THREE_JS_HEAD,
+        theme=gr.themes.Soft(),
+        css=combined_css(),
+        show_error=False,
+        inbrowser="--open-browser" in sys.argv[2:],
+    )
 
 
 if __name__ == "__main__":
