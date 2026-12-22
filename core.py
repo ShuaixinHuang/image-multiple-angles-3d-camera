@@ -209,7 +209,16 @@ CAMERA_3D_JS = r"""
         camera.position.set(4.5, 3, 4.5);
         camera.lookAt(0, 0.75, 0);
 
-        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        let renderer;
+        try {
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+        } catch (error) {
+            console.warn('Camera preview unavailable', error);
+            wrapper.setAttribute('role', 'status');
+            wrapper.textContent = props.fallbackText;
+            wrapper.style.cssText = 'padding: 12px; line-height: 1.5;';
+            return;
+        }
         renderer.setSize(wrapper.clientWidth, wrapper.clientHeight);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         wrapper.insertBefore(renderer.domElement, promptOverlay);
@@ -592,7 +601,7 @@ def build_camera_3d_html_template():
 class CameraControl3D(gr.HTML):
     """基于 Three.js 的 3D 相机控制器组件。"""
 
-    def __init__(self, value=None, imageUrl=None, **kwargs):
+    def __init__(self, value=None, imageUrl=None, fallbackText="WebGL unavailable", **kwargs):
         if value is None:
             value = {"azimuth": 0, "elevation": 0, "distance": 1.0}
         super().__init__(
@@ -600,6 +609,7 @@ class CameraControl3D(gr.HTML):
             html_template=build_camera_3d_html_template(),
             js_on_load=CAMERA_3D_JS,
             imageUrl=imageUrl,
+            fallbackText=fallbackText,
             **kwargs
         )
 
@@ -609,6 +619,7 @@ BASE_CSS = """
 #col-container { max-width: 1280px; margin: 0 auto; }
 .dark .progress-text { color: white !important; }
 #camera-3d-control { min-height: 450px; }
+#camera-3d-control:has(#camera-control-wrapper[role="status"]) { min-height: 0; }
 .slider-row { display: flex; gap: 10px; align-items: center; }
 .preset-btn { min-width: 80px !important; }
 .hero-title { text-align: center; padding: 12px 0 4px; }
