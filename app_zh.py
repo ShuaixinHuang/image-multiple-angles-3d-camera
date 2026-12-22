@@ -40,7 +40,7 @@ T = {
     "input_panel": "📷 输入与控制",
     "input_label": "上传图片",
     "ctrl_title": "🎮 3D 相机控制",
-    "ctrl_hint": "拖动彩色手柄：🟢 方位角 / 🩷 仰角 / 🟠 距离",
+    "ctrl_hint": "拖动绿色手柄调整方位角，拖动粉色手柄调整仰角。相机距离用下方滑块调节。",
     "reset_btn": "🔄 重置视角",
     "preset_title": "⚡ 快捷预设",
     "run_btn": "🚀 生成新视角",

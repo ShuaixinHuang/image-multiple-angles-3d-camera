@@ -600,8 +600,8 @@ def build_camera_3d_html_template():
     """3D 控件的 HTML 模板（含 prompt 浮层 + 角度读数）。"""
     return """
     <div id="camera-control-wrapper" style="width: 100%; height: 450px; position: relative; background: #1a1a1a; border-radius: 12px; overflow: hidden;">
-        <div id="angle-readout" style="position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,0.7); padding: 6px 10px; border-radius: 6px; font-family: monospace; font-size: 11px; color: #aaa; z-index: 10;">Az 0°  El 0°  D 1.00</div>
-        <div id="prompt-overlay" style="position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.8); padding: 8px 16px; border-radius: 8px; font-family: monospace; font-size: 12px; color: #00ff88; white-space: nowrap; z-index: 10;"></div>
+        <div id="angle-readout" style="position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,0.7); padding: 6px 10px; border-radius: 6px; font-family: monospace; font-size: 11px; color: #aaa; pointer-events: none; z-index: 10;">Az 0°  El 0°  D 1.00</div>
+        <div id="prompt-overlay" style="position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.8); padding: 8px 16px; border-radius: 8px; font-family: monospace; font-size: 12px; color: #00ff88; box-sizing: border-box; width: max-content; max-width: calc(100% - 20px); overflow-wrap: anywhere; text-align: center; pointer-events: none; z-index: 10;"></div>
     </div>
     """
 
