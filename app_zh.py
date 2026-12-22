@@ -256,9 +256,9 @@ def build_ui():
         def sync_sliders_to_3d(az, el, dist):
             return {"azimuth": az, "elevation": el, "distance": dist}
 
-        def update_3d_image(img):
-            data_url = image_to_data_url(img)
-            return gr.update(imageUrl=data_url)
+        def sync_input_image(img):
+            size_update = gr.skip() if img is None else update_dimensions_on_upload(img)
+            return size_update, gr.update(imageUrl=image_to_data_url(img))
 
         def on_reset():
             return (
@@ -401,18 +401,12 @@ def build_ui():
             outputs=[history_state, history_gallery],
         )
 
-        # 上传 → 尺寸自适应 + 3D 贴图
-        image.upload(
-            fn=update_dimensions_on_upload,
+        # 示例选择和上传都需要同步尺寸和预览。
+        image.change(
+            fn=sync_input_image,
             inputs=[image],
-            outputs=[size],
-        ).then(
-            fn=update_3d_image,
-            inputs=[image],
-            outputs=[camera_3d],
+            outputs=[size, camera_3d],
         )
-
-        image.clear(fn=lambda: gr.update(imageUrl=None), outputs=[camera_3d])
 
     return demo
 
