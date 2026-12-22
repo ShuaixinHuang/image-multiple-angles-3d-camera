@@ -38,6 +38,11 @@ class RecipeUiTests(unittest.TestCase):
                         with self.assertRaises(core.gr.Error) as invalid_seed:
                             generate.fn(Image.new("RGB", (8, 8)), 0, 0, 1.0, -1, False, "1024*1024", " ", [])
                         self.assertEqual(invalid_seed.exception.message, app.T["err_seed"])
+                        for fn, controls in ((generate.fn, (0, 0, 1.0)),
+                                             (functions["on_batch_run"].fn, (["front"],))):
+                            with self.assertRaises(core.gr.Error) as invalid_size:
+                                fn(Image.new("RGB", (8, 8)), *controls, 0, False, "0*1024", " ", [])
+                            self.assertEqual(invalid_size.exception.message, app.T["err_size"])
                         call.assert_not_called()
                     with patch.object(core.MultiModalConversation, "call", return_value=successful_response()):
                         with patch.object(core.random, "randint", side_effect=[42, 73]):

@@ -17,6 +17,20 @@ def successful_response():
     )
 
 
+class GenerationSizeTests(unittest.TestCase):
+    def test_upload_keeps_both_dimensions_positive(self):
+        for shape, expected in [((1, 256), "8*1024"), ((256, 1), "1024*8"),
+                                ((640, 480), "1024*768")]:
+            self.assertEqual(core.update_dimensions_on_upload(Image.new("RGB", shape)), expected)
+
+    def test_invalid_size_never_reaches_the_provider(self):
+        with patch.object(core.MultiModalConversation, "call") as call:
+            for size in (None, "", "1024x768", "1024*0", "-1*1024"):
+                with self.subTest(size=size), self.assertRaises(core.gr.Error):
+                    core.infer_camera_edit(Image.new("RGB", (8, 8)), size=size)
+            call.assert_not_called()
+
+
 class GenerationSeedTests(unittest.TestCase):
     def test_fixed_seed_is_sent_to_the_provider_and_returned(self):
         with patch.object(core.MultiModalConversation, "call", return_value=successful_response()) as call:

@@ -25,7 +25,7 @@ from PIL import Image
 import dashscope
 from dashscope import MultiModalConversation
 
-from generation_recipes import MODEL, make_recipe
+from generation_recipes import MODEL, make_recipe, valid_size
 from camera_geometry import (
     AZIMUTH_MAP, ELEVATION_MAP, DISTANCE_MAP,
     snap_to_nearest, build_camera_prompt, camera_math_js,
@@ -74,8 +74,8 @@ def update_dimensions_on_upload(image):
     else:
         new_height = 1024
         new_width = int(1024 * (original_width / original_height))
-    new_width = (new_width // 8) * 8
-    new_height = (new_height // 8) * 8
+    new_width = max(8, (new_width // 8) * 8)
+    new_height = max(8, (new_height // 8) * 8)
     return f"{new_width}*{new_height}"
 
 
@@ -92,6 +92,8 @@ def infer_camera_edit(
     """调用 DashScope 的 qwen-image-edit-plus 生成新视角图像。"""
     if image is None:
         raise gr.Error("IMAGE_REQUIRED")
+    if not valid_size(size):
+        raise gr.Error("INVALID_SIZE")
     prompt = build_camera_prompt(azimuth, elevation, distance)
 
     if randomize_seed:

@@ -61,6 +61,7 @@ T = {
     "seed_label": "Seed",
     "randomize_label": "Randomize Seed",
     "size_label": "Output Size",
+    "err_size": "Enter positive dimensions as width*height, e.g. 1024*768.",
     "size_info": "Format: width*height, e.g. 1024*1024",
     "neg_label": "Negative Prompt",
     "neg_info": "Elements you do not want in the result",
@@ -272,6 +273,8 @@ def build_ui():
                 )
             except gr.Error as e:
                 msg = str(e.message)
+                if msg == "INVALID_SIZE":
+                    raise gr.Error(T["err_size"])
                 if msg.startswith("INVALID_SEED"):
                     raise gr.Error(T["err_seed"])
                 if msg.startswith("IMAGE_REQUIRED"):
@@ -302,6 +305,8 @@ def build_ui():
                 )
             except gr.Error as e:
                 msg = str(e.message)
+                if msg == "INVALID_SIZE":
+                    raise gr.Error(T["err_size"])
                 if msg.startswith("INVALID_SEED"):
                     raise gr.Error(T["err_seed"])
                 if msg.startswith("IMAGE_REQUIRED"):

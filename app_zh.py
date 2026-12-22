@@ -61,6 +61,7 @@ T = {
     "seed_label": "随机种子",
     "randomize_label": "随机化种子",
     "size_label": "输出尺寸",
+    "err_size": "请输入正整数宽高，用星号分隔，例如 1024*768。",
     "size_info": "格式：宽*高，如 1024*1024",
     "neg_label": "负向提示词",
     "neg_info": "不想在结果中出现的元素",
@@ -273,6 +274,8 @@ def build_ui():
                 )
             except gr.Error as e:
                 msg = str(e.message)
+                if msg == "INVALID_SIZE":
+                    raise gr.Error(T["err_size"])
                 if msg.startswith("INVALID_SEED"):
                     raise gr.Error(T["err_seed"])
                 if msg.startswith("IMAGE_REQUIRED"):
@@ -303,6 +306,8 @@ def build_ui():
                 )
             except gr.Error as e:
                 msg = str(e.message)
+                if msg == "INVALID_SIZE":
+                    raise gr.Error(T["err_size"])
                 if msg.startswith("INVALID_SEED"):
                     raise gr.Error(T["err_seed"])
                 if msg.startswith("IMAGE_REQUIRED"):
