@@ -16,6 +16,7 @@ import base64
 import random
 import tempfile
 import urllib.request
+from dataclasses import dataclass
 from io import BytesIO
 
 import gradio as gr
@@ -73,6 +74,81 @@ def update_dimensions_on_upload(image):
     return f"{new_width}*{new_height}"
 
 
+@dataclass(frozen=True, repr=False)
+class _PreparedEdit:
+    """同一次生成共享的输入。图片和密钥只保留到本次调用结束。"""
+    api_key: str
+    image_url: str
+    size: str
+    negative_prompt: str
+    fixed_seed: int | None
+
+
+def _prepare_edit(image, seed, randomize_seed, size, negative_prompt):
+    if not valid_size(size):
+        raise gr.Error("INVALID_SIZE")
+    if not randomize_seed and (
+        isinstance(seed, bool) or not isinstance(seed, (int, float))
+        or not 0 <= seed <= MAX_SEED or int(seed) != seed
+    ):
+        raise gr.Error("INVALID_SEED")
+
+    api_key = os.environ.get("DASHSCOPE_API_KEY", "").strip()
+    if not api_key:
+        raise gr.Error("API_ERROR:MISSING_KEY:Missing DASHSCOPE_API_KEY")
+
+    if isinstance(image, Image.Image):
+        rgb = image.convert("RGB")
+    else:
+        with Image.open(image) as source:
+            rgb = source.convert("RGB")
+    return _PreparedEdit(
+        api_key=api_key, image_url=image_to_base64_url(rgb), size=size,
+        negative_prompt=negative_prompt or " ", fixed_seed=None if randomize_seed else int(seed),
+    )
+
+
+def _generate_view(edit: _PreparedEdit, prompt: str):
+    seed = random.randint(0, MAX_SEED) if edit.fixed_seed is None else edit.fixed_seed
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"image": edit.image_url},
+                {"text": prompt},
+            ],
+        }
+    ]
+
+    try:
+        response = MultiModalConversation.call(
+            api_key=edit.api_key,
+            model=MODEL,
+            messages=messages,
+            stream=False,
+            n=1,
+            watermark=False,
+            negative_prompt=edit.negative_prompt,
+            prompt_extend=True,
+            size=edit.size,
+            seed=seed,
+        )
+        if response.status_code == 200:
+            choices = getattr(response.output, "choices", None) or []
+            for choice in choices:
+                for block in choice.message.content or []:
+                    if isinstance(block, dict):
+                        image_url = block.get("image")
+                        if isinstance(image_url, str) and image_url.strip():
+                            return image_url, seed
+            raise gr.Error("NO_OUTPUT_IMAGE")
+        raise gr.Error(f"API_ERROR:{response.code}:{response.message}")
+    except gr.Error:
+        raise
+    except Exception as e:
+        raise gr.Error(f"CALL_FAILED:{e}")
+
+
 def infer_camera_edit(
     image,
     azimuth: float = 0.0,
@@ -86,60 +162,10 @@ def infer_camera_edit(
     """调用 DashScope 的 qwen-image-edit-plus 生成新视角图像。"""
     if image is None:
         raise gr.Error("IMAGE_REQUIRED")
-    if not valid_size(size):
-        raise gr.Error("INVALID_SIZE")
     prompt = build_camera_prompt(azimuth, elevation, distance)
-
-    if randomize_seed:
-        seed = random.randint(0, MAX_SEED)
-    if isinstance(seed, bool) or not isinstance(seed, (int, float)) or not 0 <= seed <= MAX_SEED or int(seed) != seed:
-        raise gr.Error("INVALID_SEED")
-    seed = int(seed)
-
-    api_key = os.environ.get("DASHSCOPE_API_KEY", "").strip()
-    if not api_key:
-        raise gr.Error("API_ERROR:Missing DASHSCOPE_API_KEY")
-
-    pil_image = image.convert("RGB") if isinstance(image, Image.Image) else Image.open(image).convert("RGB")
-    image_url = image_to_base64_url(pil_image)
-
-    messages = [
-        {
-            "role": "user",
-            "content": [
-                {"image": image_url},
-                {"text": prompt},
-            ],
-        }
-    ]
-
-    try:
-        response = MultiModalConversation.call(
-            api_key=api_key,
-            model=MODEL,
-            messages=messages,
-            stream=False,
-            n=1,
-            watermark=False,
-            negative_prompt=negative_prompt or " ",
-            prompt_extend=True,
-            size=size,
-            seed=seed,
-        )
-        if response.status_code == 200:
-            choices = getattr(response.output, "choices", None) or []
-            for choice in choices:
-                for block in choice.message.content or []:
-                    if isinstance(block, dict):
-                        image_url = block.get("image")
-                        if isinstance(image_url, str) and image_url.strip():
-                            return image_url, seed, prompt
-            raise gr.Error("NO_OUTPUT_IMAGE")
-        raise gr.Error(f"API_ERROR:{response.code}:{response.message}")
-    except gr.Error:
-        raise
-    except Exception as e:
-        raise gr.Error(f"CALL_FAILED:{e}")
+    edit = _prepare_edit(image, seed, randomize_seed, size, negative_prompt)
+    url, actual_seed = _generate_view(edit, prompt)
+    return url, actual_seed, prompt
 
 
 def batch_infer_camera_edit(
@@ -167,15 +193,15 @@ def batch_infer_camera_edit(
     if any(key not in PRESET_MAP for key in preset_keys):
         raise gr.Error("NO_PRESET")
 
+    edit = _prepare_edit(image, seed, randomize_seed, size, negative_prompt)
     results = []
     recipes = []
     current_seed = seed
     for key in preset_keys:
         az, el, dist = PRESET_MAP[key]
         try:
-            url, current_seed, prompt = infer_camera_edit(
-                image, az, el, dist, current_seed, randomize_seed, size, negative_prompt
-            )
+            prompt = build_camera_prompt(az, el, dist)
+            url, current_seed = _generate_view(edit, prompt)
         except gr.Error as exc:
             # Keep the default exception contract for non-UI callers.
             if not results or on_partial_error is None:

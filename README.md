@@ -296,7 +296,15 @@ generation mean identical pixels are not guaranteed.
 
 ```bash
 python -m unittest discover -s tests -v
+python benchmark_batch.py
 ```
+
+批量生成时，每张输入图只做一次 RGB 转换和 PNG、Base64 编码。每个视角仍独立调用模型。
+`benchmark_batch.py` 使用仓库的 `1.png` 和六个预设，模拟接口响应。预热一轮后，报告九轮本地耗时的中位数。
+
+Each batch encodes the input once and sends a separate request for each view.
+The benchmark uses `1.png` and all six presets with a mocked provider. It reports
+median local batch time over nine runs after one warm-up.
 
 ## 🖼️ 效果展示 / Demo
 

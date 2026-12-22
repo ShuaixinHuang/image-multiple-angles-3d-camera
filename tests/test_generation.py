@@ -1,5 +1,7 @@
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -40,6 +42,50 @@ class GenerationSizeTests(unittest.TestCase):
             for size in (None, "", "1024x768", "1024*0", "-1*1024"):
                 with self.subTest(size=size), self.assertRaises(core.gr.Error):
                     core.infer_camera_edit(Image.new("RGB", (8, 8)), size=size)
+            call.assert_not_called()
+
+
+@patch.dict(os.environ, {"DASHSCOPE_API_KEY": "offline-test"})
+class BatchInputTests(unittest.TestCase):
+    def test_all_presets_encode_once_and_match_individual_requests(self):
+        image = Image.new("RGBA", (8, 8), (12, 34, 56, 78))
+        options = dict(seed=0, randomize_seed=False, size="512*768", negative_prompt="text")
+        with patch.object(core.MultiModalConversation, "call", return_value=successful_response()) as call:
+            for angles in core.PRESET_MAP.values():
+                core.infer_camera_edit(image, *angles, **options)
+            expected = list(call.call_args_list)
+            call.reset_mock()
+            with patch.object(core, "image_to_base64_url", wraps=core.image_to_base64_url) as encode:
+                core.batch_infer_camera_edit(image, core.PRESET_MAP, **options)
+                encode.assert_called_once()
+                self.assertEqual(encode.call_args.args[0].mode, "RGB")
+            self.assertEqual(call.call_args_list, expected)
+
+    def test_replaced_file_is_opened_once_per_batch_and_never_cached_across_batches(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.png"
+            with patch.object(core.MultiModalConversation, "call", return_value=successful_response()) as call, \
+                    patch.object(Image, "open", wraps=Image.open) as opened:
+                for color in ("red", "blue"):
+                    Image.new("RGB", (8, 8), color).save(path)
+                    core.batch_infer_camera_edit(path, ["front", "aerial"])
+                self.assertEqual(opened.call_count, 2)
+                urls = [c.kwargs["messages"][0]["content"][0]["image"] for c in call.call_args_list]
+                self.assertEqual(urls[0], urls[1])
+                self.assertEqual(urls[2], urls[3])
+                self.assertNotEqual(urls[0], urls[2])
+
+    def test_invalid_inputs_stop_before_encoding_or_submitting(self):
+        image = Image.new("RGB", (8, 8))
+        with patch.object(core, "image_to_base64_url") as encode, \
+                patch.object(core.MultiModalConversation, "call") as call:
+            for options in (dict(size="0*1024"), dict(seed=-1, randomize_seed=False)):
+                with self.subTest(options=options), self.assertRaises(core.gr.Error):
+                    core.batch_infer_camera_edit(image, ["front", "right"], **options)
+            with patch.dict(os.environ, {"DASHSCOPE_API_KEY": " "}), \
+                    self.assertRaisesRegex(core.gr.Error, "DASHSCOPE_API_KEY"):
+                core.batch_infer_camera_edit(image, ["front"])
+            encode.assert_not_called()
             call.assert_not_called()
 
 
