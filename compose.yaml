@@ -1,0 +1,9 @@
+services:
+  camera:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1:${CAMERA_PORT:-7860}:7860"
+    environment:
+      DASHSCOPE_API_KEY: "${DASHSCOPE_API_KEY:-}"
+    command: ["python", "app.py", "${CAMERA_LANG:-zh}"]
