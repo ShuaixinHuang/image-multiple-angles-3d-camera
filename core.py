@@ -246,29 +246,35 @@ CAMERA_3D_JS = r"""
             return new THREE.CanvasTexture(canvas);
         }
 
-        let currentTexture = createPlaceholderTexture();
-        const planeMaterial = new THREE.MeshBasicMaterial({ map: currentTexture, side: THREE.DoubleSide });
-        let targetPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), planeMaterial);
+        const planeMaterial = new THREE.MeshBasicMaterial({ map: createPlaceholderTexture(), side: THREE.DoubleSide });
+        const targetPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), planeMaterial);
         targetPlane.position.copy(CENTER);
         scene.add(targetPlane);
 
+        let textureRequest = 0;
+        function replaceTexture(texture, width, height) {
+            planeMaterial.map.dispose();
+            planeMaterial.map = texture;
+            planeMaterial.needsUpdate = true;
+            targetPlane.geometry.dispose();
+            targetPlane.geometry = new THREE.PlaneGeometry(width, height);
+        }
+
         function updateTextureFromUrl(url) {
+            const request = ++textureRequest;
             if (!url) {
-                planeMaterial.map = createPlaceholderTexture();
-                planeMaterial.needsUpdate = true;
-                scene.remove(targetPlane);
-                targetPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), planeMaterial);
-                targetPlane.position.copy(CENTER);
-                scene.add(targetPlane);
+                replaceTexture(createPlaceholderTexture(), 1.2, 1.2);
                 return;
             }
             const loader = new THREE.TextureLoader();
             loader.crossOrigin = 'anonymous';
             loader.load(url, (texture) => {
+                if (request !== textureRequest) {
+                    texture.dispose();
+                    return;
+                }
                 texture.minFilter = THREE.LinearFilter;
                 texture.magFilter = THREE.LinearFilter;
-                planeMaterial.map = texture;
-                planeMaterial.needsUpdate = true;
                 const img = texture.image;
                 if (img && img.width && img.height) {
                     const aspect = img.width / img.height;
@@ -276,10 +282,9 @@ CAMERA_3D_JS = r"""
                     let planeWidth, planeHeight;
                     if (aspect > 1) { planeWidth = maxSize; planeHeight = maxSize / aspect; }
                     else { planeHeight = maxSize; planeWidth = maxSize * aspect; }
-                    scene.remove(targetPlane);
-                    targetPlane = new THREE.Mesh(new THREE.PlaneGeometry(planeWidth, planeHeight), planeMaterial);
-                    targetPlane.position.copy(CENTER);
-                    scene.add(targetPlane);
+                    replaceTexture(texture, planeWidth, planeHeight);
+                } else {
+                    texture.dispose();
                 }
             }, undefined, (err) => console.error('Failed to load texture:', err));
         }
