@@ -210,7 +210,10 @@ CAMERA_3D_JS = r"""
     const angleReadout = element.querySelector('#angle-readout');
 
     const initScene = () => {
-        if (typeof THREE === 'undefined') { setTimeout(initScene, 100); return; }
+        if (typeof THREE === 'undefined') {
+            if (wrapper.isConnected) setTimeout(initScene, 100);
+            return;
+        }
 
         const scene = new THREE.Scene();
         scene.background = new THREE.Color(0x1a1a1a);
@@ -554,17 +557,19 @@ CAMERA_3D_JS = r"""
 
         updatePositions();
 
+        let frame;
         function render() {
-            requestAnimationFrame(render);
+            frame = requestAnimationFrame(render);
             renderer.render(scene, camera);
         }
         render();
 
-        new ResizeObserver(() => {
+        const resize = new ResizeObserver(() => {
             camera.aspect = wrapper.clientWidth / wrapper.clientHeight;
             camera.updateProjectionMatrix();
             renderer.setSize(wrapper.clientWidth, wrapper.clientHeight);
-        }).observe(wrapper);
+        });
+        resize.observe(wrapper);
 
         wrapper._updateFromProps = (newVal) => {
             if (newVal && typeof newVal === 'object') {
@@ -585,7 +590,24 @@ CAMERA_3D_JS = r"""
 
         let lastImageUrl = props.imageUrl;
         let lastValue = JSON.stringify(props.value);
-        setInterval(() => {
+        const poll = setInterval(() => {
+            if (!wrapper.isConnected || !wrapper.contains(canvas)) {
+                clearInterval(poll);
+                cancelAnimationFrame(frame);
+                resize.disconnect();
+                const resources = new Set();
+                scene.traverse(object => {
+                    if (object.geometry) resources.add(object.geometry);
+                    for (const material of [object.material].flat()) {
+                        if (!material) continue;
+                        resources.add(material);
+                        if (material.map) resources.add(material.map);
+                    }
+                });
+                resources.forEach(resource => resource.dispose());
+                renderer.dispose();
+                return;
+            }
             if (props.imageUrl !== lastImageUrl) {
                 lastImageUrl = props.imageUrl;
                 updateTextureFromUrl(props.imageUrl);
