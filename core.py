@@ -445,7 +445,8 @@ CAMERA_3D_JS = r"""
                         if (azimuthAngle < 0) azimuthAngle += 360;
                     }
                 } else if (dragTarget.userData.type === 'elevation') {
-                    const plane = new THREE.Plane(new THREE.Vector3(1, 0, 0), -0.8);
+                    // THREE.Plane uses normal.dot(point) + constant = 0.
+                    const plane = new THREE.Plane(new THREE.Vector3(1, 0, 0), -elevationHandle.position.x);
                     if (raycaster.ray.intersectPlane(plane, intersection)) {
                         const relY = intersection.y - CENTER.y;
                         const relZ = intersection.z;
