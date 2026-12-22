@@ -21,7 +21,8 @@
 > 基于 Three.js 构建，支持中英双语界面切换，默认接入 Qwen-Image-Edit-Plus 后端。
 
 > 💡 **可替换后端 / Pluggable Backend**
-> 项目不绑定单一模型——替换 [`core.py`](core.py) 中的 `infer_camera_edit` 函数即可接入任意图像编辑模型。
+> 单张和批量生成共用 [`core.infer_camera_edit`](core.py)。启动前替换它即可接入其他图像编辑模型。
+> Both single and batch generation use `core.infer_camera_edit`. Set it once before launching the UI.
 > ⚠️ 基于视角 prompt 的精确角度控制是 Qwen-Image-Edit-Plus 的特色能力，其他模型可能无法精确还原指定视角。
 
 ## 📑 目录 / Table of Contents
@@ -206,15 +207,15 @@ python app.py en         # → English
 
 ### 方式二：本地部署（可选）
 
-> 无需联网、无调用费用 ｜ Offline, no API fee
-> 需下载约 56 GB 模型、NVIDIA GPU（16 GB+ 显存）｜ ~56 GB download, 16 GB+ VRAM
+> 本地推理不调用 DashScope。首次下载权重和加载 Three.js CDN 需要网络。
+> Local inference skips DashScope. Initial model downloads and the Three.js CDN require a connection.
 
 <details>
 <summary><b>📖 展开查看本地部署步骤 / Expand for local deployment</b></summary>
 
 **硬件要求 / Hardware**
-- NVIDIA GPU（建议 RTX 3090+）
-- 16 GB+ 显存 / 60 GB+ 可用磁盘
+- NVIDIA GPU（示例将整个模型加载到显存，显存不足时需另行配置卸载或量化）
+- 约 56 GB 模型下载 / ~56 GB of weights. The example loads the full pipeline onto the GPU.
 
 **步骤 / Steps**
 
@@ -225,11 +226,21 @@ pip install -r requirements.txt
 pip install gradio diffusers transformers accelerate peft safetensors sentencepiece torchvision
 ```
 
-2. 在 [`core.py`](core.py) 中替换 `infer_camera_edit` 为本地推理：
+2. 将以下示例保存到项目根目录的 `app_local.py`，保留原有云端入口。
+   Save this example as `app_local.py` next to [`app.py`](app.py).
+   The backend receives the original image and returns the result, actual seed and prompt for each view.
 
 ```python
+import random
+
+import gradio as gr
 import torch
 from diffusers import QwenImageEditPlusPipeline
+from PIL import Image
+
+import core
+import generation_recipes
+from app import main
 
 dtype = torch.bfloat16
 device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -249,9 +260,43 @@ pipe.load_lora_weights(
     adapter_name="angles",
 )
 pipe.set_adapters(["lightning", "angles"], adapter_weights=[1.0, 1.0])
+
+
+def infer_local(image, azimuth=0, elevation=0, distance=1.0, seed=0,
+                randomize_seed=True, size="1024*1024", negative_prompt=" "):
+    if image is None:
+        raise gr.Error("IMAGE_REQUIRED")
+    core.validate_generation_settings(seed, randomize_seed, size)
+    prompt = core.build_camera_prompt(azimuth, elevation, distance)
+    actual_seed = random.randint(0, core.MAX_SEED) if randomize_seed else int(seed)
+    width, height = map(int, size.split("*"))
+    try:
+        if isinstance(image, Image.Image):
+            rgb = image.convert("RGB")
+        else:
+            with Image.open(image) as source:
+                rgb = source.convert("RGB")
+        result = pipe(
+            image=[rgb], prompt=prompt, negative_prompt=negative_prompt or " ",
+            width=width, height=height, num_inference_steps=4, true_cfg_scale=1.0,
+            generator=torch.Generator(device=device).manual_seed(actual_seed),
+        ).images[0]
+    except Exception as exc:
+        raise gr.Error(f"CALL_FAILED:{exc}") from exc
+    return result, actual_seed, prompt
+
+
+if __name__ == "__main__":
+    core.infer_camera_edit = infer_local
+    generation_recipes.MODEL = "Qwen/Qwen-Image-Edit-2511"
+    main()
 ```
 
-3. 运行 / Run: `python app_zh.py` 或 `python app_en.py`
+3. 运行本地示例 / Run locally: `python app_local.py` (中文) / `python app_local.py en` (English).
+
+此入口不需要 `DASHSCOPE_API_KEY`，即使已设置也不会自动回退到云端。原来的 `app.py`、`app_zh.py` 和 `app_en.py` 仍使用 DashScope。
+The local entry point never falls back to DashScope, even if a key is present.
+The original entry points still use DashScope.
 
 </details>
 
@@ -299,10 +344,10 @@ python -m unittest discover -s tests -v
 python benchmark_batch.py
 ```
 
-批量生成时，每张输入图只做一次 RGB 转换和 PNG、Base64 编码。每个视角仍独立调用模型。
+DashScope 批量生成时，每张输入图只做一次 RGB 转换和 PNG、Base64 编码。每个视角仍独立调用模型。
 `benchmark_batch.py` 使用仓库的 `1.png` 和六个预设，模拟接口响应。预热一轮后，报告九轮本地耗时的中位数。
 
-Each batch encodes the input once and sends a separate request for each view.
+Each DashScope batch encodes the input once and sends a separate request for each view.
 The benchmark uses `1.png` and all six presets with a mocked provider. It reports
 median local batch time over nine runs after one warm-up.
 
