@@ -21,7 +21,7 @@ from io import BytesIO
 
 import gradio as gr
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 import dashscope
 from dashscope import MultiModalConversation
@@ -51,6 +51,12 @@ PRESETS = [
 PRESET_MAP = {key: (az, el, dist) for key, az, el, dist in PRESETS}
 
 
+def _display_image(image):
+    if image.getexif().get(274, 1) in range(2, 9):
+        return ImageOps.exif_transpose(image)
+    return image
+
+
 def image_to_base64_url(image: Image.Image) -> str:
     buffered = BytesIO()
     image.save(buffered, format="PNG")
@@ -63,6 +69,8 @@ def update_dimensions_on_upload(image):
     if image is None:
         return "1024*1024"
     original_width, original_height = image.size
+    if image.getexif().get(274) in (5, 6, 7, 8):
+        original_width, original_height = original_height, original_width
     if original_width > original_height:
         new_width = 1024
         new_height = int(1024 * (original_height / original_width))
@@ -98,10 +106,10 @@ def _prepare_edit(image, seed, randomize_seed, size, negative_prompt):
         raise gr.Error("API_ERROR:MISSING_KEY:Missing DASHSCOPE_API_KEY")
 
     if isinstance(image, Image.Image):
-        rgb = image.convert("RGB")
+        rgb = _display_image(image).convert("RGB")
     else:
         with Image.open(image) as source:
-            rgb = source.convert("RGB")
+            rgb = _display_image(source).convert("RGB")
     return _PreparedEdit(
         api_key=api_key, image_url=image_to_base64_url(rgb), size=size,
         negative_prompt=negative_prompt or " ", fixed_seed=None if randomize_seed else int(seed),
@@ -724,7 +732,4 @@ def image_to_data_url(image):
     """供 sync_3d_image 使用的工具：PIL 图 → data URL。"""
     if image is None:
         return None
-    buffered = BytesIO()
-    image.save(buffered, format="PNG")
-    img_str = base64.b64encode(buffered.getvalue()).decode()
-    return f"data:image/png;base64,{img_str}"
+    return image_to_base64_url(_display_image(image))

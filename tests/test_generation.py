@@ -1,4 +1,6 @@
+import base64
 import os
+from io import BytesIO
 import tempfile
 import unittest
 from pathlib import Path
@@ -47,6 +49,29 @@ class GenerationSizeTests(unittest.TestCase):
 
 @patch.dict(os.environ, {"DASHSCOPE_API_KEY": "offline-test"})
 class BatchInputTests(unittest.TestCase):
+    def test_oriented_photo_has_matching_size_preview_and_provider_pixels(self):
+        original = Image.new("RGB", (16, 8))
+        original.putpixel((0, 0), (255, 0, 0))
+        exif = Image.Exif()
+        exif[274] = 6  # Rotate 90 degrees clockwise for display.
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "marked.png"
+            original.save(path, exif=exif)
+            with Image.open(path) as photo:
+                self.assertEqual(core.update_dimensions_on_upload(photo), "512*1024")
+                preview = core.image_to_data_url(photo)
+                with patch.object(core.MultiModalConversation, "call", return_value=successful_response()) as call:
+                    core.infer_camera_edit(photo)
+                    core.batch_infer_camera_edit(path, ["front", "right"])
+                self.assertEqual(photo.size, (16, 8))
+                self.assertEqual(photo.getexif()[274], 6)
+            urls = [c.kwargs["messages"][0]["content"][0]["image"] for c in call.call_args_list]
+            for url in [preview, *urls]:
+                with Image.open(BytesIO(base64.b64decode(url.split(",", 1)[1]))) as decoded:
+                    self.assertEqual(decoded.size, (8, 16))
+                    self.assertEqual(decoded.getpixel((7, 0)), (255, 0, 0))
+                    self.assertNotIn(274, decoded.getexif())
+
     def test_all_presets_encode_once_and_match_individual_requests(self):
         image = Image.new("RGBA", (8, 8), (12, 34, 56, 78))
         options = dict(seed=0, randomize_seed=False, size="512*768", negative_prompt="text")
