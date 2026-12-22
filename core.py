@@ -127,8 +127,14 @@ def infer_camera_edit(
             seed=seed,
         )
         if response.status_code == 200:
-            result_url = response.output.choices[0].message.content[0]['image']
-            return result_url, seed, prompt
+            choices = getattr(response.output, "choices", None) or []
+            for choice in choices:
+                for block in choice.message.content or []:
+                    if isinstance(block, dict):
+                        image_url = block.get("image")
+                        if isinstance(image_url, str) and image_url.strip():
+                            return image_url, seed, prompt
+            raise gr.Error("NO_OUTPUT_IMAGE")
         raise gr.Error(f"API_ERROR:{response.code}:{response.message}")
     except gr.Error:
         raise

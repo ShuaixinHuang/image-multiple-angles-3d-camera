@@ -72,5 +72,26 @@ class GenerationSeedTests(unittest.TestCase):
             call.assert_not_called()
 
 
+class GenerationResponseTests(unittest.TestCase):
+    def test_find_image_after_text_without_another_request(self):
+        response = successful_response()
+        response.output.choices[0].message.content.insert(0, {"text": "Result"})
+        with patch.object(core.MultiModalConversation, "call", return_value=response) as call:
+            url, seed, _ = core.infer_camera_edit(
+                Image.new("RGB", (8, 8)), seed=123, randomize_seed=False
+            )
+            self.assertEqual((url, seed), ("https://example.invalid/result.png", 123))
+            call.assert_called_once()
+
+    def test_empty_image_is_not_reported_as_success(self):
+        for content in ([], [{"text": "No image"}], [{"image": " "}], [{"image": None}]):
+            response = successful_response()
+            response.output.choices[0].message.content = content
+            with self.subTest(content=content), patch.object(core.MultiModalConversation, "call", return_value=response):
+                with self.assertRaises(core.gr.Error) as failure:
+                    core.infer_camera_edit(Image.new("RGB", (8, 8)))
+                self.assertEqual(failure.exception.message, "NO_OUTPUT_IMAGE")
+
+
 if __name__ == "__main__":
     unittest.main()
