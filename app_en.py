@@ -40,7 +40,7 @@ T = {
     "input_panel": "📷 Input & Control",
     "input_label": "Input Image",
     "ctrl_title": "🎮 3D Camera Control",
-    "ctrl_hint": "Drag the colored handles: 🟢 Azimuth / 🩷 Elevation / 🟠 Distance",
+    "ctrl_hint": "Drag the green handle for azimuth and the pink handle for elevation. Use the slider below for distance.",
     "reset_btn": "🔄 Reset View",
     "preset_title": "⚡ Quick Presets",
     "run_btn": "🚀 Generate",
