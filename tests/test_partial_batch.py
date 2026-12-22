@@ -1,3 +1,4 @@
+import os
 import importlib
 import json
 import unittest
@@ -9,6 +10,7 @@ import core
 from test_generation import successful_response
 
 
+@patch.dict(os.environ, {"DASHSCOPE_API_KEY": "offline-test"})
 class PartialBatchTests(unittest.TestCase):
     def test_late_failure_preserves_paid_results_and_stops_the_batch(self):
         image = Image.new("RGB", (8, 8))
