@@ -15,6 +15,7 @@ import os
 import base64
 import random
 import tempfile
+import shutil
 import urllib.request
 from io import BytesIO
 
@@ -177,13 +178,19 @@ def download_image_to_temp(url, prefix="result"):
     """把远端结果图下载到本地临时文件，供 gr.File 下载。失败返回 None。"""
     if not url:
         return None
+    path = None
     try:
-        fd, path = tempfile.mkstemp(suffix=".png", prefix=f"{prefix}_")
         with urllib.request.urlopen(url, timeout=60) as r:
-            with os.fdopen(fd, 'wb') as f:
-                f.write(r.read())
+            with tempfile.NamedTemporaryFile(suffix=".png", prefix=f"{prefix}_", delete=False) as f:
+                path = f.name
+                shutil.copyfileobj(r, f)
         return path
     except Exception:
+        if path is not None:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
         return None
 
 
