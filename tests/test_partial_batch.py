@@ -24,12 +24,13 @@ class PartialBatchTests(unittest.TestCase):
                     with patch.object(core.MultiModalConversation, "call",
                                       side_effect=[successful_response(), TimeoutError("timeout")]) as call, \
                             patch.object(core.gr, "Warning") as warning:
-                        gallery, history, seed, text = run(
+                        gallery, history, seed, pending, _, _, text = run(
                             image, ["front", "right", "back"], 42, False, "1024*1024", " ", []
                         )
                         self.assertEqual(call.call_count, 2)
                         self.assertEqual(len(gallery), 1)
-                        self.assertEqual(gallery, history)
+                        self.assertEqual(gallery, [(r.image, r.caption) for r in history])
+                        self.assertEqual(pending.remaining, ("right", "back"))
                         self.assertEqual(seed, 42)
                         self.assertEqual([r["seed"] for r in json.loads(text)["recipes"]], [42])
                         warning.assert_called_once()

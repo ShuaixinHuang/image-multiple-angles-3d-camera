@@ -5,6 +5,7 @@ app.py — 兼容入口
     python app.py          # 中文版（默认）
     python app.py zh       # 中文版
     python app.py en       # 英文版
+    python app.py ja       # 日本語
 
 也可以直接运行：
     python app_zh.py       # 中文版
@@ -22,10 +23,16 @@ def main():
         arg = sys.argv[1].lower().strip("-")
         if arg in ("en", "english"):
             lang = "en"
+        elif arg in ("ja", "japanese"):
+            lang = "ja"
         elif arg in ("zh", "chinese", "cn"):
             lang = "zh"
 
-    if lang == "en":
+    if lang == "ja":
+        print("日本語版を起動しています...")
+        from app_ja import build_ui
+        from core import THREE_JS_HEAD
+    elif lang == "en":
         print("Launching English edition...")
         from app_en import build_ui, THREE_JS_HEAD
     else:
