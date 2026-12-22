@@ -37,6 +37,8 @@
 | [📦 项目结构](#-项目结构--project-structure) | [📦 Structure](#-项目结构--project-structure) |
 | [🗂️ 架构说明](#️-架构说明--architecture) | [🗂️ Architecture](#️-架构说明--architecture) |
 | [❓ FAQ](#-faq) | [❓ FAQ](#-faq) |
+| [贡献指南](CONTRIBUTING.md) | [Contributing](CONTRIBUTING.md) |
+| [MIT 许可证](LICENSE) | [MIT License](LICENSE) |
 
 ---
 
@@ -178,7 +180,7 @@ export DASHSCOPE_API_KEY="your-api-key"
 **3. 安装依赖 / Install dependencies**
 
 ```bash
-pip install -r requirements.txt
+python -X utf8 -m pip install -r requirements.txt
 ```
 
 **4. 运行 / Run**
@@ -221,7 +223,7 @@ python app.py en         # → English
 1. 安装完整依赖：
 
 ```bash
-pip install -r requirements.txt
+python -X utf8 -m pip install -r requirements.txt
 pip install gradio diffusers transformers accelerate peft safetensors sentencepiece torchvision
 ```
 
@@ -400,6 +402,10 @@ No. Elevation is limited to -30° ~ 60°, matching the LoRA training range.
 
 ## 🤝 贡献 / Contributing
 
+如何报告问题、在本地运行测试和提交 PR，请参阅[贡献指南](CONTRIBUTING.md)。
+
+See the [contributing guide](CONTRIBUTING.md) to report a bug, run tests locally or open a pull request.
+
 欢迎 Issue 和 PR！特别是 / Issues and PRs welcome! Especially:
 
 - 🌐 新语言界面 / New language UI
@@ -424,7 +430,9 @@ API mode is billed per call; new users get free quota. See
 
 ## 📄 License
 
-MIT License — 可自由使用、修改、分发 ｜ Free to use, modify, and distribute.
+本项目采用 [MIT 许可证](LICENSE)。分发软件副本或其实质性部分时，请保留版权声明和许可声明。
+
+This project uses the [MIT License](LICENSE). Include the copyright and permission notices in all copies or substantial portions of the software.
 
 **作者 / Author:** AI指挥官Felix（全网同名）
 
