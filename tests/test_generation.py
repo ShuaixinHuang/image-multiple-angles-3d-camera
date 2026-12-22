@@ -32,6 +32,20 @@ class GenerationSizeTests(unittest.TestCase):
 
 
 class GenerationSeedTests(unittest.TestCase):
+    def test_batch_runs_the_exact_sequence_checked_before_generation(self):
+        keys = ["front", "right"]
+        with patch.object(core.MultiModalConversation, "call", return_value=successful_response()) as call:
+            results, _ = core.batch_infer_camera_edit(Image.new("RGB", (8, 8)), iter(keys))
+            self.assertEqual([key for _, key in results], keys)
+            self.assertEqual(call.call_count, 2)
+
+    def test_empty_or_invalid_iterator_never_starts_a_batch(self):
+        with patch.object(core.MultiModalConversation, "call") as call:
+            for keys in (iter(()), iter(["front", "unknown"])):
+                with self.assertRaises(core.gr.Error):
+                    core.batch_infer_camera_edit(Image.new("RGB", (8, 8)), keys)
+            call.assert_not_called()
+
     def test_fixed_seed_is_sent_to_the_provider_and_returned(self):
         with patch.object(core.MultiModalConversation, "call", return_value=successful_response()) as call:
             _, seed, _ = core.infer_camera_edit(

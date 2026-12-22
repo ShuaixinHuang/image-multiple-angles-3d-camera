@@ -156,6 +156,8 @@ def batch_infer_camera_edit(
     """
     if image is None:
         raise gr.Error("IMAGE_REQUIRED")
+    # Validate and execute the same snapshot, even for a one-shot iterable.
+    preset_keys = tuple(preset_keys) if preset_keys is not None else ()
     if not preset_keys:
         raise gr.Error("NO_PRESET")
     if any(key not in PRESET_MAP for key in preset_keys):
