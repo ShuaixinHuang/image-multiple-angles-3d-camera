@@ -415,6 +415,8 @@ CAMERA_3D_JS = r"""
             const azSnap = snapAzimuth(azimuthAngle);
             const elSnap = snapToNearest(elevationAngle, elevationSteps);
             props.value = { azimuth: azSnap, elevation: elSnap, distance: distanceFactor };
+            // Do not replay our own change over a subsequent drag on the next poll.
+            lastValue = JSON.stringify(props.value);
             trigger('change', props.value);
         }
 
@@ -426,6 +428,11 @@ CAMERA_3D_JS = r"""
         let dragStartDistance = 1.0;
         const intersection = new THREE.Vector3();
         const canvas = renderer.domElement;
+        let snapFrame = null;
+        function cancelSnap() {
+            if (snapFrame !== null) cancelAnimationFrame(snapFrame);
+            snapFrame = null;
+        }
 
         function pickHandle(e) {
             const rect = canvas.getBoundingClientRect();
@@ -478,6 +485,7 @@ CAMERA_3D_JS = r"""
         canvas.addEventListener('mousedown', (e) => {
             const intersects = pickHandle(e);
             if (intersects.length > 0) {
+                cancelSnap();
                 isDragging = true;
                 dragTarget = intersects[0].object;
                 dragTarget.material.emissiveIntensity = 1.0;
@@ -507,8 +515,11 @@ CAMERA_3D_JS = r"""
                     if (azimuthAngle >= 360) azimuthAngle -= 360;
                     elevationAngle = startEl + (targetEl - startEl) * ease;
                     updatePositions();
-                    if (t < 1) requestAnimationFrame(animateSnap);
-                    else updatePropsAndTrigger();
+                    if (t < 1) snapFrame = requestAnimationFrame(animateSnap);
+                    else {
+                        snapFrame = null;
+                        updatePropsAndTrigger();
+                    }
                 }
                 animateSnap();
             }
@@ -521,6 +532,7 @@ CAMERA_3D_JS = r"""
             e.preventDefault();
             const intersects = pickHandle(e);
             if (intersects.length > 0) {
+                cancelSnap();
                 isDragging = true; dragTarget = intersects[0].object;
                 dragTarget.material.emissiveIntensity = 1.0;
                 dragTarget.scale.setScalar(1.3);
@@ -548,6 +560,7 @@ CAMERA_3D_JS = r"""
 
         wrapper._updateFromProps = (newVal) => {
             if (newVal && typeof newVal === 'object') {
+                cancelSnap();
                 azimuthAngle = newVal.azimuth ?? azimuthAngle;
                 elevationAngle = newVal.elevation ?? elevationAngle;
                 distanceFactor = newVal.distance ?? distanceFactor;
@@ -556,6 +569,7 @@ CAMERA_3D_JS = r"""
         };
         wrapper._updateTexture = updateTextureFromUrl;
         wrapper._resetCamera = () => {
+            cancelSnap();
             azimuthAngle = 0; elevationAngle = 0; distanceFactor = 1.0;
             updatePositions();
             updatePropsAndTrigger();
@@ -571,12 +585,7 @@ CAMERA_3D_JS = r"""
             const currentValue = JSON.stringify(props.value);
             if (currentValue !== lastValue) {
                 lastValue = currentValue;
-                if (props.value && typeof props.value === 'object') {
-                    azimuthAngle = props.value.azimuth ?? azimuthAngle;
-                    elevationAngle = props.value.elevation ?? elevationAngle;
-                    distanceFactor = props.value.distance ?? distanceFactor;
-                    updatePositions();
-                }
+                wrapper._updateFromProps(props.value);
             }
         }, 100);
     };
