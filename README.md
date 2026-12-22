@@ -6,7 +6,7 @@
 
 # 🎬 3D Camera Control · Multi-Angle Image Generation
 
-**一键生成任意相机视角的图像 · 中英双语 Web 应用**
+**一键生成任意相机视角的图像 · 中文 / English / 日本語**
 
 [![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Gradio](https://img.shields.io/badge/Gradio-6.31+-FF7100?logo=gradio&logoColor=white)](https://www.gradio.app/)
@@ -18,7 +18,7 @@
 ---
 
 > 🎯 通过 **3D 交互控件**或**滑块**调整相机方位角 / 仰角 / 距离，一键生成对应视角的新图像。
-> 基于 Three.js 构建，支持中英双语界面切换，默认接入 Qwen-Image-Edit-Plus 后端。
+> 基于 Three.js 构建，可在启动时选择中文、英文或日文界面，默认接入 Qwen-Image-Edit-Plus 后端。
 
 > 💡 **可替换后端 / Pluggable Backend**
 > 项目不绑定单一模型——替换 [`core.py`](core.py) 中的 `infer_camera_edit` 函数即可接入任意图像编辑模型。
@@ -101,18 +101,18 @@ Three.js 构建的相机控制器，拖拽彩色手柄即可调整视角，相�
 <tr>
 <td width="50%" valign="top">
 
-### 🌐 中英双语
-同一份核心代码，运行即可切换中英文界面，新增语言只需翻译文案字典。
+### 🌐 中文 / English / 日本語
+启动时用 `zh`、`en` 或 `ja` 选择语言。发送给模型的相机提示词保持英文。
 
-**Bilingual UI** — One core, switchable ZH/EN UI; add languages by translating one dict.
+**Languages** — Choose Chinese, English or Japanese at launch. Camera prompts stay in English.
 
 </td>
 <td width="50%" valign="top">
 
 ### 📚 历史画廊
-独立 Tab 页大图浏览本会话所有生成结果，支持下载与清空。
+选择本次会话的记录，复用参数、删除单张结果，或将图片和参数打包下载。
 
-**History Gallery** — Dedicated tab with large thumbnails, download & clear.
+**History Gallery** — Reuse settings, remove a result or export the session as a ZIP.
 
 </td>
 </tr>
@@ -120,9 +120,9 @@ Three.js 构建的相机控制器，拖拽彩色手柄即可调整视角，相�
 <td width="50%" valign="top">
 
 ### 🔀 批量生成
-勾选多个视角，一次批量生成，结果集中展示。
+预览调用次数和顺序，查看逐张进度，中断后可手动补生成未完成的视角。
 
-**Batch Generation** — Select multiple viewpoints and generate them all at once.
+**Batch Generation** — Preview the request count and order, track progress and resume unfinished views.
 
 </td>
 <td width="50%" valign="top">
@@ -190,9 +190,10 @@ python app_zh.py
 # 英文版 / English UI
 python app_en.py
 
-# 兼容入口 / Unified entry (默认中文，参数 en 切英文)
+# 兼容入口 / Unified entry
 python app.py            # → 中文
 python app.py en         # → English
+python app.py ja         # → 日本語
 ```
 
 > Windows 用户可直接双击 `run_zh.bat`（中文）或 `run_en.bat`（英文）。
@@ -271,6 +272,24 @@ pipe.set_adapters(["lightning", "angles"], adapter_weights=[1.0, 1.0])
 > 📌 距离通过下方滑块控制（连续微调，步长 0.05），不再使用 3D 手柄。
 > Distance is controlled via the slider (continuous, step 0.05), not a 3D handle.
 
+### 快捷操作 / Camera shortcuts
+
+用 Tab 键聚焦 3D 预览后，左右键旋转 45°，上下键调整仰角 30°，`+` 和 `-` 调整距离，Home 恢复默认机位。展开「我的机位」可在当前会话保存、切换和移除自定义机位。预览加载失败时仍可使用滑块。
+
+Tab to the 3D preview. Left/right rotate by 45°, up/down change elevation by 30°, `+` and `-` zoom in and out, and Home resets the pose. **My camera poses** saves angles and distance for this session. Sliders also work without the preview.
+
+### 批量续作 / Resume a batch
+
+勾选视角后先核对调用次数和顺序。若已有成功结果，随后某个视角失败，点击「仅补生成剩余…」会从失败的视角继续，沿用中断时的尺寸、种子模式和负向提示词。请保留同一张输入图。点击「开始新批次」会重新请求全部勾选项。超时的请求可能已计费，程序不会自动重试。
+
+Check the planned calls before starting. If a view fails after earlier successes, **Resume remaining views** retries the failed view and proceeds in order using the original size, seed mode and negative prompt. Keep the same input image. **Start new batch** requests every checked view again. A timeout may already have incurred a charge, so retries are manual.
+
+### 历史记录与导出 / History and export
+
+从历史记录中选择一张图可回填参数，不会触发生成。原图需自行提供。打包时按从新到旧的顺序为每个结果生成同名 PNG 和 JSON。参数文件包含提示词，分享前请检查内容。请在临时图片链接过期前导出。清空历史也会丢弃待续作批次。
+
+Select a history entry to restore settings without generating an image. Supply the original input separately. The ZIP pairs each PNG with a matching JSON file, newest first. Check the prompts before sharing and export before temporary links expire. Clearing history also discards the paused batch.
+
 ### 💾 保存与复用生成参数 / Save and reuse settings
 
 单次或批量生成成功后，展开「保存 / 复用生成参数」，复制或下载 JSON。
@@ -318,13 +337,16 @@ median local batch time over nine runs after one warm-up.
 
 ```
 image-multiple-angles-3d-camera/
-├── 📄 app.py              # 兼容入口（默认中文，参数 en 切换英文）
+├── 📄 app.py              # 兼容入口 / zh, en, ja
 ├── 📄 app_zh.py           # 中文版入口 / Chinese UI entry
 ├── 📄 app_en.py           # 英文版入口 / English UI entry
+├── 📄 app_ja.py           # 日文界面 / Japanese UI
+├── 📄 workflow_ui.py      # 批量、历史与机位 / Batch, history and camera controls
+├── 📄 session_results.py  # 会话结果和 ZIP 导出 / Session results and ZIP export
 ├── 🧠 core.py             # 共享核心（3D 控件 / API / 工具 / CSS / JS）
 ├── 📐 camera_geometry.py  # 前后端共用相机参数与吸附规则 / Shared camera geometry
 ├── 📄 generation_recipes.py # 生成参数 JSON 导出、校验与回填 / Settings round-trip
-├── 🧪 tests/              # 种子、参数与中英文界面回归 / Regression tests
+├── 🧪 tests/              # 种子、参数与多语言界面回归 / Regression tests
 ├── 📋 requirements.txt    # 依赖列表 / Dependencies
 ├── 📖 README.md           # 本文档 / This file
 ├── 🖼️ 1.png               # 示例图 / Demo image
@@ -335,7 +357,7 @@ image-multiple-angles-3d-camera/
 
 ## 🗂️ 架构说明 / Architecture
 
-为同时支持中英双语且避免重复维护 3D 控件与 API 逻辑，项目采用分层设计：
+各语言共用 3D 控件、API、批量生成和历史记录逻辑。
 
 ```
         ┌─────────────┐
@@ -345,7 +367,7 @@ image-multiple-angles-3d-camera/
        ┌───────┴───────┐
        ▼               ▼
  ┌──────────┐    ┌──────────┐
- │ app_zh.py│    │ app_en.py│   ← 仅含界面文案与布局 / UI strings + layout
+ │ app_zh.py│    │ app_en.py│ ← app_ja.py
  └─────┬────┘    └─────┬────┘
        └────────┬───────┘
                 ▼
@@ -358,8 +380,8 @@ image-multiple-angles-3d-camera/
           └──────────┘
 ```
 
-> 新增一种语言只需复制 `app_zh.py` 并翻译文案字典 `T = { ... }`，无需改动 `core.py`。
-> To add a language, copy `app_zh.py` and translate the `T = { ... }` dict — no `core.py` changes needed.
+> 新增语言可参考 `app_ja.py`，翻译文案字典并在 `app.py` 注册语言代码。
+> To add a language, follow `app_ja.py`, translate its dictionary and register the language code in `app.py`.
 
 ## ❓ FAQ
 

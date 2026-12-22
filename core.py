@@ -197,8 +197,11 @@ def batch_infer_camera_edit(
     results = []
     recipes = []
     current_seed = seed
+    progress = gr.Progress()
     for key in preset_keys:
         az, el, dist = PRESET_MAP[key]
+        position = f"{len(results) + 1}/{len(preset_keys)}"
+        progress((len(results), len(preset_keys)), desc=f"{position} · {az}° / {el}° / ×{dist:g}")
         try:
             prompt = build_camera_prompt(az, el, dist)
             url, current_seed = _generate_view(edit, prompt)
@@ -210,6 +213,8 @@ def batch_infer_camera_edit(
             break
         results.append((url, key))
         recipes.append(make_recipe(az, el, dist, current_seed, size, negative_prompt, prompt))
+    if len(results) == len(preset_keys):
+        progress(1.0)
     if include_recipes:
         return results, current_seed, recipes
     return results, current_seed
@@ -241,9 +246,18 @@ CAMERA_3D_JS = r"""
     const promptOverlay = element.querySelector('#prompt-overlay');
     const angleReadout = element.querySelector('#angle-readout');
 
+    function showFallback() {
+        wrapper.setAttribute('role', 'status');
+        wrapper.textContent = props.fallbackText;
+        wrapper.style.cssText = 'padding: 12px; line-height: 1.5;';
+    }
+
+    const deadline = Date.now() + 8000;
     const initScene = () => {
         if (typeof THREE === 'undefined') {
-            if (wrapper.isConnected) setTimeout(initScene, 100);
+            if (!wrapper.isConnected) return;
+            if (Date.now() >= deadline) showFallback();
+            else setTimeout(initScene, 100);
             return;
         }
 
@@ -259,9 +273,7 @@ CAMERA_3D_JS = r"""
             renderer = new THREE.WebGLRenderer({ antialias: true });
         } catch (error) {
             console.warn('Camera preview unavailable', error);
-            wrapper.setAttribute('role', 'status');
-            wrapper.textContent = props.fallbackText;
-            wrapper.style.cssText = 'padding: 12px; line-height: 1.5;';
+            showFallback();
             return;
         }
         renderer.setSize(wrapper.clientWidth, wrapper.clientHeight);
@@ -459,8 +471,11 @@ CAMERA_3D_JS = r"""
             const elSnap = snapToNearest(elevationAngle, elevationSteps);
             const prompt = '<sks> ' + azimuthNames[azSnap] + ' ' + elevationNames[String(elSnap)] + ' ' + distanceNameOf(distanceFactor);
             if (promptOverlay) promptOverlay.textContent = prompt;
-            if (angleReadout) angleReadout.textContent =
-                'Az ' + Math.round(azimuthAngle) + '°  El ' + Math.round(elevationAngle) + '°  D ' + distanceFactor.toFixed(2);
+            if (angleReadout) {
+                const [az, el, dist] = props.readoutLabels || ['Az', 'El', 'D'];
+                angleReadout.textContent =
+                    az + ' ' + Math.round(azimuthAngle) + '°  ' + el + ' ' + Math.round(elevationAngle) + '°  ' + dist + ' ' + distanceFactor.toFixed(2);
+            }
         }
 
         function updatePropsAndTrigger() {
@@ -480,6 +495,8 @@ CAMERA_3D_JS = r"""
         let dragStartDistance = 1.0;
         const intersection = new THREE.Vector3();
         const canvas = renderer.domElement;
+        canvas.tabIndex = 0;
+        canvas.setAttribute('aria-label', props.keyboardHelp);
         let snapFrame = null;
         function cancelSnap() {
             if (snapFrame !== null) cancelAnimationFrame(snapFrame);
@@ -596,16 +613,41 @@ CAMERA_3D_JS = r"""
         canvas.addEventListener('touchend', (e) => { e.preventDefault(); onMouseUp(); }, { passive: false });
         canvas.addEventListener('touchcancel', (e) => { e.preventDefault(); onMouseUp(); }, { passive: false });
 
+        canvas.addEventListener('keydown', (event) => {
+            if (isDragging || event.ctrlKey || event.metaKey || event.altKey) return;
+            let az = snapAzimuth(azimuthAngle);
+            let el = snapToNearest(elevationAngle, elevationSteps);
+            let dist = distanceFactor;
+            switch (event.key) {
+                case 'ArrowLeft': az = (az + 315) % 360; break;
+                case 'ArrowRight': az = (az + 45) % 360; break;
+                case 'ArrowUp': el = Math.min(60, el + 30); break;
+                case 'ArrowDown': el = Math.max(-30, el - 30); break;
+                case '+': case '=': dist = Math.max(0.6, dist - 0.05); break;
+                case '-': dist = Math.min(1.8, dist + 0.05); break;
+                case 'Home': az = 0; el = 0; dist = 1; break;
+                default: return;
+            }
+            event.preventDefault();
+            cancelSnap();
+            azimuthAngle = az;
+            elevationAngle = el;
+            distanceFactor = Math.round(dist * 100) / 100;
+            updatePositions();
+            updatePropsAndTrigger();
+        });
+
         updatePositions();
 
         let frame;
         function render() {
             frame = requestAnimationFrame(render);
-            renderer.render(scene, camera);
+            if (wrapper.clientWidth && wrapper.clientHeight) renderer.render(scene, camera);
         }
         render();
 
         const resize = new ResizeObserver(() => {
+            if (!wrapper.clientWidth || !wrapper.clientHeight) return;
             camera.aspect = wrapper.clientWidth / wrapper.clientHeight;
             camera.updateProjectionMatrix();
             renderer.setSize(wrapper.clientWidth, wrapper.clientHeight);
@@ -635,6 +677,8 @@ CAMERA_3D_JS = r"""
             if (!wrapper.isConnected || !wrapper.contains(canvas)) {
                 clearInterval(poll);
                 cancelAnimationFrame(frame);
+                cancelSnap();
+                textureRequest++;
                 resize.disconnect();
                 const resources = new Set();
                 scene.traverse(object => {
@@ -698,6 +742,7 @@ BASE_CSS = """
 #col-container { max-width: 1280px; margin: 0 auto; }
 .dark .progress-text { color: white !important; }
 #camera-3d-control { min-height: 450px; }
+#camera-control-wrapper canvas:focus-visible { outline: 3px solid #79c8ff; outline-offset: -4px; }
 #camera-3d-control:has(#camera-control-wrapper[role="status"]) { min-height: 0; }
 .slider-row { display: flex; gap: 10px; align-items: center; }
 .preset-btn { min-width: 80px !important; }

@@ -23,6 +23,8 @@ from core import (
     update_dimensions_on_upload,
     image_to_data_url,
 )
+from session_results import Result
+from workflow_ui import BatchPanel, HistoryPanel, bind_camera_presets
 
 # ====================== 中文文案 ======================
 T = {
@@ -95,10 +97,33 @@ T = {
         ("俯视 aerial", "aerial"),
         ("特写 closeup", "closeup"),
     ],
-    "batch_btn": "🚀 批量生成",
+    "batch_btn": "开始新批次",
     "batch_gallery": "批量结果",
-    "batch_default": [],
     "batch_partial": "“{}”生成失败，批量任务已停止。已保留前 {} 张结果。{}",
+    "select_all": "全选视角",
+    "select_none": "取消全选",
+    "estimate": "本次计划调用 {} 次　{}",
+    "batch_done": "已完成全部 {} 个视角。",
+    "batch_pending": "已完成 {} 个视角。待补生成顺序为 {}。继续时沿用原图和原参数。超时的请求可能已计费。",
+    "resume": "仅补生成剩余 {} 个视角",
+    "wrong_source": "请重新上传中断时的原图，或开始新的批量任务。",
+    "pick_result": "选择历史记录，也可点击上方图片",
+    "reuse": "用这组参数回到主页",
+    "remove": "删除选中记录",
+    "no_selection": "请先选择一条历史记录。",
+    "export_help": "按从新到旧的顺序打包图片和参数 JSON，含提示词。临时图片过期前请及时保存。",
+    "export": "打包全部历史记录",
+    "archive": "下载图片和参数",
+    "export_error": "无法读取部分结果，图片链接可能已过期。请单独保存可用的图片。",
+    "my_poses": "我的机位 · 仅本次会话",
+    "pose_label": "方位角 / 仰角 / 距离",
+    "save_pose": "保存当前机位",
+    "apply_pose": "切换机位",
+    "remove_pose": "移除机位",
+    "no_pose": "请先选择已保存的机位。",
+    "keys_help": "聚焦预览后，方向键调整角度，+ / − 调距离，Home 重置。",
+    "preview_fallback": "无法加载 3D 预览，请用下方滑块调整机位。",
+    "readout": ["方位", "仰角", "距离"],
     "view_desc": {
         "front": "前视 / 平视 / 中景",
         "right": "右视 / 平视 / 中景",
@@ -113,7 +138,7 @@ T = {
     "tab_main": "🎬 主页",
     "tab_history": "📚 历史记录",
     "history_page_title": "历史记录",
-    "history_page_desc": "本会话所有生成结果（含单次与批量）。点击图片可放大查看，图片右上角可下载。",
+    "history_page_desc": "仅保留当前会话的记录。复用时请自行上传原图，回填参数不会调用模型。",
     "history_empty": "暂无历史记录，去主页生成一些吧～",
     "view_history_btn": "📚 查看历史记录",
     "clear_history_btn": "🗑️ 清空历史",
@@ -175,10 +200,12 @@ def build_ui():
 
                         gr.Markdown(f"### {T['ctrl_title']}\n*{T['ctrl_hint']}*")
                         camera_3d = CameraControl3D(
-                            fallbackText="当前无法使用 WebGL 预览。请用下方滑块调整相机角度和距离。",
+                            fallbackText=T["preview_fallback"], keyboardHelp=T["keys_help"],
+                            readoutLabels=T["readout"],
                             value={"azimuth": 0, "elevation": 0, "distance": 1.0},
                             elem_id="camera-3d-control",
                         )
+                        gr.Markdown(T["keys_help"])
                         reset_btn = gr.Button(T["reset_btn"], size="sm")
 
                         run_btn = gr.Button(T["run_btn"], variant="primary", size="lg")
@@ -191,8 +218,10 @@ def build_ui():
                                 label=T["el_label"], minimum=-30, maximum=60, step=30, value=0, info=T["el_info"]
                             )
                             distance_slider = gr.Slider(
-                        label=T["dist_label"], minimum=0.6, maximum=1.8, step=0.05, value=1.0, info=T["dist_info"]
-                    )
+                                label=T["dist_label"], minimum=0.6, maximum=1.8, step=0.05, value=1.0, info=T["dist_info"]
+                            )
+                        sliders = [azimuth_slider, elevation_slider, distance_slider]
+                        bind_camera_presets(T, camera_3d, sliders)
 
                     # —— 右：输出 ——
                     with gr.Column(scale=1, elem_id="col-container"):
@@ -206,17 +235,7 @@ def build_ui():
 
                         view_history_btn = gr.Button(T["view_history_btn"], variant="secondary", size="sm")
 
-                        with gr.Accordion(T["batch_title"], open=False):
-                            gr.Markdown(f"*{T['batch_desc']}*")
-                            batch_check = gr.CheckboxGroup(
-                                choices=T["batch_choices"],
-                                value=T["batch_default"],
-                                label=T["preset_title"],
-                            )
-                            batch_btn = gr.Button(T["batch_btn"], variant="secondary", size="lg")
-                            batch_gallery = gr.Gallery(
-                                label=T["batch_gallery"], columns=3, height=280, show_label=True
-                            )
+                        batch = BatchPanel(T)
 
                         with gr.Accordion(T["adv_title"], open=False):
                             seed = gr.Slider(label=T["seed_label"], minimum=0, maximum=MAX_SEED, step=1, value=0)
@@ -242,11 +261,7 @@ def build_ui():
             # ==================== Tab 2: 历史记录 ====================
             with gr.Tab(T["tab_history"], id="history"):
                 gr.Markdown(f"# {T['history_page_title']}\n\n{T['history_page_desc']}")
-                history_gallery = gr.Gallery(
-                    label=T["history_label"], columns=3, height=640,
-                    show_label=False, object_fit="contain",
-                )
-                clear_history_btn = gr.Button(T["clear_history_btn"], variant="stop", size="sm")
+                history = HistoryPanel(T)
 
         gr.Markdown(f'<div class="foot-note">{T["foot"]}</div>')
 
@@ -295,7 +310,6 @@ def build_ui():
                 raise
             # 累积历史
             hist_list = list(hist_list) if hist_list else []
-            hist_list.insert(0, (url, f"seed={new_seed}"))
             # 信息卡
             view = T["view_desc"].get("custom", "自定义视角")
             for k, v in PRESET_MAP.items():
@@ -304,9 +318,12 @@ def build_ui():
                     break
             info = T["info_template"].format(prompt=prompt, seed=new_seed, size=sz, view=view)
             recipe = make_recipe(az, el, dist, new_seed, sz, neg, prompt)
+            hist_list.insert(0, Result(url, f"{view} · seed={new_seed}", recipe))
             return url, new_seed, hist_list, info, export_recipes([recipe])
 
-        def on_batch_run(img, keys, sd, rs, sz, neg, hist_list):
+        def on_batch_run(img, keys, sd, rs, sz, neg, hist_list, *, previous=None):
+            keys = tuple(dict.fromkeys(keys or ()))
+
             def report_partial(key, count, error):
                 reason = str(error.message).split(":", 1)[-1]
                 gr.Warning(T["batch_partial"].format(T["preset_names"][key], count, reason))
@@ -333,14 +350,8 @@ def build_ui():
                 if msg.startswith("CALL_FAILED:"):
                     raise gr.Error(T["err_call"].format(msg.split(":", 1)[1]))
                 raise
-            # 累积历史（批量结果插到最前）
-            hist_list = list(hist_list) if hist_list else []
-            gallery = []
-            for (url, key), recipe in zip(results, recipes):
-                caption = f"{T['preset_names'].get(key, key)} · seed={recipe['seed']}"
-                gallery.append((url, caption))
-                hist_list.insert(0, (url, caption))
-            return gallery, hist_list, final_seed, export_recipes(recipes)
+            return batch.finish(img, keys, (sd, rs, sz, neg), hist_list,
+                                results, final_seed, recipes, previous)
 
         def on_apply_recipe(text, entry):
             try:
@@ -363,7 +374,6 @@ def build_ui():
         )
 
         # 键盘调整滑块时不一定触发释放事件。
-        sliders = [azimuth_slider, elevation_slider, distance_slider]
         gr.on(
             triggers=[slider.input for slider in sliders],
             fn=sync_sliders_to_3d,
@@ -393,36 +403,18 @@ def build_ui():
             fn=on_run,
             inputs=[image, azimuth_slider, elevation_slider, distance_slider, seed, randomize_seed, size, negative_prompt, history_state],
             outputs=[result, seed, history_state, info_box, recipe_json],
-        ).then(
-            fn=lambda h: h,
-            inputs=[history_state],
-            outputs=[history_gallery],
+            concurrency_id="generation",
         )
 
-        # 批量生成
-        batch_btn.click(
-            fn=on_batch_run,
-            inputs=[image, batch_check, seed, randomize_seed, size, negative_prompt, history_state],
-            outputs=[batch_gallery, history_state, seed, recipe_json],
-        ).then(
-            fn=lambda h: h,
-            inputs=[history_state],
-            outputs=[history_gallery],
-        )
+        settings = [seed, randomize_seed, size, negative_prompt]
+        batch.bind(on_batch_run, image, settings, history_state, seed, recipe_json)
+        history.bind(history_state, batch, [camera_3d, *sliders, *settings], recipe_json, recipe_entry, tabs)
 
-        # 查看历史 → 切换到历史 Tab
         view_history_btn.click(
             fn=lambda: gr.Tabs(selected="history"),
             outputs=[tabs],
         )
 
-        # 清空历史
-        clear_history_btn.click(
-            fn=lambda: ([], []),
-            outputs=[history_state, history_gallery],
-        )
-
-        # 示例选择和上传都需要同步尺寸和预览。
         image.change(
             fn=sync_input_image,
             inputs=[image],
