@@ -97,6 +97,7 @@ T = {
     "batch_btn": "🚀 批量生成",
     "batch_gallery": "批量结果",
     "batch_default": [],
+    "batch_partial": "“{}”生成失败，批量任务已停止。已保留前 {} 张结果。{}",
     "view_desc": {
         "front": "前视 / 平视 / 中景",
         "right": "右视 / 平视 / 中景",
@@ -302,9 +303,13 @@ def build_ui():
             return url, new_seed, hist_list, info, export_recipes([recipe])
 
         def on_batch_run(img, keys, sd, rs, sz, neg, hist_list):
+            def report_partial(key, count, error):
+                reason = str(error.message).split(":", 1)[-1]
+                gr.Warning(T["batch_partial"].format(T["preset_names"][key], count, reason))
+
             try:
                 results, final_seed, recipes = batch_infer_camera_edit(
-                    img, keys, sd, rs, sz, neg, include_recipes=True
+                    img, keys, sd, rs, sz, neg, include_recipes=True, on_partial_error=report_partial
                 )
             except gr.Error as e:
                 msg = str(e.message)

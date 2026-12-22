@@ -147,6 +147,7 @@ def batch_infer_camera_edit(
     negative_prompt: str = " ",
     *,
     include_recipes: bool = False,
+    on_partial_error=None,
 ):
     """批量生成多个视角的图像。
 
@@ -165,9 +166,16 @@ def batch_infer_camera_edit(
     current_seed = seed
     for key in preset_keys:
         az, el, dist = PRESET_MAP[key]
-        url, current_seed, prompt = infer_camera_edit(
-            image, az, el, dist, current_seed, randomize_seed, size, negative_prompt
-        )
+        try:
+            url, current_seed, prompt = infer_camera_edit(
+                image, az, el, dist, current_seed, randomize_seed, size, negative_prompt
+            )
+        except gr.Error as exc:
+            # Keep the default exception contract for non-UI callers.
+            if not results or on_partial_error is None:
+                raise
+            on_partial_error(key, len(results), exc)
+            break
         results.append((url, key))
         recipes.append(make_recipe(az, el, dist, current_seed, size, negative_prompt, prompt))
     if include_recipes:
