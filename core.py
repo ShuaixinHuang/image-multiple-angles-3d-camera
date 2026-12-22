@@ -84,7 +84,7 @@ class _PreparedEdit:
     fixed_seed: int | None
 
 
-def _prepare_edit(image, seed, randomize_seed, size, negative_prompt):
+def validate_generation_settings(seed, randomize_seed, size):
     if not valid_size(size):
         raise gr.Error("INVALID_SIZE")
     if not randomize_seed and (
@@ -93,6 +93,8 @@ def _prepare_edit(image, seed, randomize_seed, size, negative_prompt):
     ):
         raise gr.Error("INVALID_SEED")
 
+
+def _prepare_edit(image, seed, randomize_seed, size, negative_prompt):
     api_key = os.environ.get("DASHSCOPE_API_KEY", "").strip()
     if not api_key:
         raise gr.Error("API_ERROR:MISSING_KEY:Missing DASHSCOPE_API_KEY")
@@ -149,7 +151,7 @@ def _generate_view(edit: _PreparedEdit, prompt: str):
         raise gr.Error(f"CALL_FAILED:{e}")
 
 
-def infer_camera_edit(
+def _infer_dashscope(
     image,
     azimuth: float = 0.0,
     elevation: float = 0.0,
@@ -163,9 +165,14 @@ def infer_camera_edit(
     if image is None:
         raise gr.Error("IMAGE_REQUIRED")
     prompt = build_camera_prompt(azimuth, elevation, distance)
+    validate_generation_settings(seed, randomize_seed, size)
     edit = _prepare_edit(image, seed, randomize_seed, size, negative_prompt)
     url, actual_seed = _generate_view(edit, prompt)
     return url, actual_seed, prompt
+
+
+# Replace this binding to use a custom backend for both single and batch generation.
+infer_camera_edit = _infer_dashscope
 
 
 def batch_infer_camera_edit(
@@ -182,7 +189,7 @@ def batch_infer_camera_edit(
     """批量生成多个视角的图像。
 
     返回: (results, final_seed)，include_recipes=True 时附加每张图的参数记录。
-      results = [(image_url, caption), ...]
+      results = [(image_or_url, preset_key), ...]
     """
     if image is None:
         raise gr.Error("IMAGE_REQUIRED")
@@ -193,22 +200,32 @@ def batch_infer_camera_edit(
     if any(key not in PRESET_MAP for key in preset_keys):
         raise gr.Error("NO_PRESET")
 
-    edit = _prepare_edit(image, seed, randomize_seed, size, negative_prompt)
+    validate_generation_settings(seed, randomize_seed, size)
+    # Select once per batch. Only the built-in backend needs credentials and PNG encoding.
+    infer = infer_camera_edit
+    edit = None
+    if infer is _infer_dashscope:
+        edit = _prepare_edit(image, seed, randomize_seed, size, negative_prompt)
     results = []
     recipes = []
     current_seed = seed
     for key in preset_keys:
         az, el, dist = PRESET_MAP[key]
         try:
-            prompt = build_camera_prompt(az, el, dist)
-            url, current_seed = _generate_view(edit, prompt)
+            if edit is not None:
+                prompt = build_camera_prompt(az, el, dist)
+                result, current_seed = _generate_view(edit, prompt)
+            else:
+                result, current_seed, prompt = infer(
+                    image, az, el, dist, seed, randomize_seed, size, negative_prompt
+                )
         except gr.Error as exc:
             # Keep the default exception contract for non-UI callers.
             if not results or on_partial_error is None:
                 raise
             on_partial_error(key, len(results), exc)
             break
-        results.append((url, key))
+        results.append((result, key))
         recipes.append(make_recipe(az, el, dist, current_seed, size, negative_prompt, prompt))
     if include_recipes:
         return results, current_seed, recipes

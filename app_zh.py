@@ -9,6 +9,7 @@ from pathlib import Path
 
 import gradio as gr
 
+import core
 from generation_recipes import export_recipes, make_recipe, restore_recipe
 
 from core import (
@@ -18,8 +19,6 @@ from core import (
     PRESET_MAP,
     THREE_JS_HEAD,
     combined_css,
-    infer_camera_edit,
-    batch_infer_camera_edit,
     update_dimensions_on_upload,
     image_to_data_url,
 )
@@ -274,7 +273,7 @@ def build_ui():
 
         def on_run(img, az, el, dist, sd, rs, sz, neg, hist_list):
             try:
-                url, new_seed, prompt = infer_camera_edit(
+                url, new_seed, prompt = core.infer_camera_edit(
                     img, az, el, dist, sd, rs, sz, neg
                 )
             except gr.Error as e:
@@ -312,7 +311,7 @@ def build_ui():
                 gr.Warning(T["batch_partial"].format(T["preset_names"][key], count, reason))
 
             try:
-                results, final_seed, recipes = batch_infer_camera_edit(
+                results, final_seed, recipes = core.batch_infer_camera_edit(
                     img, keys, sd, rs, sz, neg, include_recipes=True, on_partial_error=report_partial
                 )
             except gr.Error as e:
