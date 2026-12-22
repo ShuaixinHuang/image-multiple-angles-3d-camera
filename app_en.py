@@ -5,6 +5,8 @@ Run this file to launch a fully English web UI.
 All shared logic (3D widget, API call, helpers) is imported from core.py.
 """
 
+from pathlib import Path
+
 import gradio as gr
 
 from generation_recipes import export_recipes, make_recipe, restore_recipe
@@ -153,7 +155,7 @@ def build_ui():
 
                         with gr.Accordion(T["example_title"], open=False):
                             gr.Examples(
-                                examples=[["1.png"]],
+                                examples=[[str(Path(__file__).resolve().with_name("1.png"))]],
                                 inputs=image,
                                 cache_examples=False,
                             )

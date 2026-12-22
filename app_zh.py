@@ -5,6 +5,8 @@ app_zh.py — 中文版入口
 依赖 core.py 提供的共享逻辑（3D 控件、API 调用、工具函数）。
 """
 
+from pathlib import Path
+
 import gradio as gr
 
 from generation_recipes import export_recipes, make_recipe, restore_recipe
@@ -154,7 +156,7 @@ def build_ui():
 
                         with gr.Accordion(T["example_title"], open=False):
                             gr.Examples(
-                                examples=[["1.png"]],
+                                examples=[[str(Path(__file__).resolve().with_name("1.png"))]],
                                 inputs=image,
                                 cache_examples=False,
                             )
