@@ -175,6 +175,7 @@ def build_ui():
 
                         gr.Markdown(f"### {T['ctrl_title']}\n*{T['ctrl_hint']}*")
                         camera_3d = CameraControl3D(
+                            fallbackText="当前无法使用 WebGL 预览。请用下方滑块调整相机角度和距离。",
                             value={"azimuth": 0, "elevation": 0, "distance": 1.0},
                             elem_id="camera-3d-control",
                         )
