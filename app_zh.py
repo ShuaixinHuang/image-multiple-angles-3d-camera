@@ -356,13 +356,16 @@ def build_ui():
             outputs=[azimuth_slider, elevation_slider, distance_slider],
         )
 
-        # 滑块释放 → 3D
-        for slider in [azimuth_slider, elevation_slider, distance_slider]:
-            slider.release(
-                fn=sync_sliders_to_3d,
-                inputs=[azimuth_slider, elevation_slider, distance_slider],
-                outputs=[camera_3d],
-            )
+        # 键盘调整滑块时不一定触发释放事件。
+        sliders = [azimuth_slider, elevation_slider, distance_slider]
+        gr.on(
+            triggers=[slider.input for slider in sliders],
+            fn=sync_sliders_to_3d,
+            inputs=sliders,
+            outputs=[camera_3d],
+            trigger_mode="always_last",
+            show_progress="hidden",
+        )
 
         # 预设按钮 → 3D + 滑块
         for btn, handler in zip(preset_buttons, preset_handlers):
