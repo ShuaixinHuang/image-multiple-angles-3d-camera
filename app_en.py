@@ -94,6 +94,7 @@ T = {
     "batch_btn": "🚀 Batch Generate",
     "batch_gallery": "Batch Results",
     "batch_default": [],
+    "batch_partial": "{} failed. Batch stopped. Kept the first {} result(s). {}",
     "view_desc": {
         "front": "Front / Eye-level / Medium",
         "right": "Right / Eye-level / Medium",
@@ -296,9 +297,13 @@ def build_ui():
             return url, new_seed, hist_list, info, export_recipes([recipe])
 
         def on_batch_run(img, keys, sd, rs, sz, neg, hist_list):
+            def report_partial(key, count, error):
+                reason = str(error.message).split(":", 1)[-1]
+                gr.Warning(T["batch_partial"].format(T["preset_names"][key], count, reason))
+
             try:
                 results, final_seed, recipes = batch_infer_camera_edit(
-                    img, keys, sd, rs, sz, neg, include_recipes=True
+                    img, keys, sd, rs, sz, neg, include_recipes=True, on_partial_error=report_partial
                 )
             except gr.Error as e:
                 msg = str(e.message)
