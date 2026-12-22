@@ -78,6 +78,7 @@ T = {
     },
     "err_no_image": "Please upload an image first",
     "err_api": "API error: {} - {}",
+    "err_no_output": "The service returned no image.",
     "err_call": "Call failed: {}",
     "err_no_preset": "Please select at least one viewpoint",
     "download_label": "Download Result",
@@ -282,6 +283,8 @@ def build_ui():
                     raise gr.Error(T["err_seed"])
                 if msg.startswith("IMAGE_REQUIRED"):
                     raise gr.Error(T["err_no_image"])
+                if msg == "NO_OUTPUT_IMAGE":
+                    raise gr.Error(T["err_no_output"])
                 if msg.startswith("API_ERROR:"):
                     _, code, message = msg.split(":", 2)
                     raise gr.Error(T["err_api"].format(code, message))
@@ -320,6 +323,8 @@ def build_ui():
                     raise gr.Error(T["err_no_image"])
                 if msg.startswith("NO_PRESET"):
                     raise gr.Error(T["err_no_preset"])
+                if msg == "NO_OUTPUT_IMAGE":
+                    raise gr.Error(T["err_no_output"])
                 if msg.startswith("API_ERROR:"):
                     _, code, message = msg.split(":", 2)
                     raise gr.Error(T["err_api"].format(code, message))
