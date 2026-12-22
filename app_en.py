@@ -343,13 +343,16 @@ def build_ui():
             outputs=[azimuth_slider, elevation_slider, distance_slider],
         )
 
-        # Slider release → 3D
-        for slider in [azimuth_slider, elevation_slider, distance_slider]:
-            slider.release(
-                fn=sync_sliders_to_3d,
-                inputs=[azimuth_slider, elevation_slider, distance_slider],
-                outputs=[camera_3d],
-            )
+        # Keyboard edits need not fire a pointer release.
+        sliders = [azimuth_slider, elevation_slider, distance_slider]
+        gr.on(
+            triggers=[slider.input for slider in sliders],
+            fn=sync_sliders_to_3d,
+            inputs=sliders,
+            outputs=[camera_3d],
+            trigger_mode="always_last",
+            show_progress="hidden",
+        )
 
         # Preset buttons → 3D + sliders
         for btn, handler in zip(preset_buttons, preset_handlers):
