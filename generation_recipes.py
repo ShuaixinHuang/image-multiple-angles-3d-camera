@@ -9,6 +9,11 @@ FORMAT = "camera-control-generation-recipes"
 MAX_RECIPE_BYTES = 64 * 1024
 
 
+def valid_size(size):
+    """Use the same dimension syntax for generation and recipe import."""
+    return isinstance(size, str) and re.fullmatch(r"[1-9][0-9]{0,4}\*[1-9][0-9]{0,4}", size) is not None
+
+
 def make_recipe(azimuth, elevation, distance, seed, size, negative_prompt, prompt):
     return {
         "azimuth": azimuth,
@@ -72,7 +77,7 @@ def restore_recipe(text, entry=1):
     if type(seed) is not int or not 0 <= seed <= 2147483647:
         raise ValueError("Seed must be an integer between 0 and 2147483647.")
     size, negative = recipe.get("size"), recipe.get("negative_prompt")
-    if not isinstance(size, str) or re.fullmatch(r"[1-9][0-9]{0,4}\*[1-9][0-9]{0,4}", size) is None:
+    if not valid_size(size):
         raise ValueError("Size must use width*height, for example 1024*1024.")
     if not isinstance(negative, str):
         raise ValueError("Negative prompt must be text.")
