@@ -34,12 +34,6 @@ from camera_geometry import (
 # DashScope 服务地址
 dashscope.base_http_api_url = 'https://dashscope.aliyuncs.com/api/v1'
 
-# API Key：优先环境变量，其次使用代码内默认值（开源部署请替换为自己的 Key）
-API_KEY = os.environ.get(
-    "DASHSCOPE_API_KEY",
-    "sk-your-api-key-here",
-)
-
 MAX_SEED = np.iinfo(np.int32).max
 
 # —— 快捷预设（azimuth, elevation, distance）——
@@ -102,6 +96,10 @@ def infer_camera_edit(
         raise gr.Error("INVALID_SEED")
     seed = int(seed)
 
+    api_key = os.environ.get("DASHSCOPE_API_KEY", "").strip()
+    if not api_key:
+        raise gr.Error("API_ERROR:Missing DASHSCOPE_API_KEY")
+
     pil_image = image.convert("RGB") if isinstance(image, Image.Image) else Image.open(image).convert("RGB")
     image_url = image_to_base64_url(pil_image)
 
@@ -117,7 +115,7 @@ def infer_camera_edit(
 
     try:
         response = MultiModalConversation.call(
-            api_key=API_KEY,
+            api_key=api_key,
             model=MODEL,
             messages=messages,
             stream=False,

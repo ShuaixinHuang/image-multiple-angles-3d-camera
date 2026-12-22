@@ -1,3 +1,4 @@
+import os
 import importlib
 import json
 import unittest
@@ -9,6 +10,7 @@ import core
 from test_generation import successful_response
 
 
+@patch.dict(os.environ, {"DASHSCOPE_API_KEY": "offline-test"})
 class RecipeUiTests(unittest.TestCase):
     def test_both_real_gradio_uis_export_and_restore_without_an_api_call(self):
         for edition in ("app_zh", "app_en"):

@@ -165,7 +165,8 @@ Register at [Alibaba Cloud Bailian](https://help.aliyun.com/zh/model-studio/get-
 
 **2. 配置 API Key / Configure the Key**
 
-打开 [`core.py`](core.py) 找到 `API_KEY`，或设置环境变量 `DASHSCOPE_API_KEY`：
+启动前设置环境变量 `DASHSCOPE_API_KEY`，请勿将密钥写进源码或提交到仓库。
+Set `DASHSCOPE_API_KEY` in the environment before launch. Keep keys out of source control.
 
 ```powershell
 # Windows PowerShell
@@ -357,8 +358,8 @@ image-multiple-angles-3d-camera/
 <details>
 <summary><b>报错 <code>API_ERROR:InvalidApiKey</code> / API key invalid?</b></summary>
 
-检查 [`core.py`](core.py) 中的 `API_KEY` 或环境变量 `DASHSCOPE_API_KEY` 是否正确。
-Check `API_KEY` in `core.py` or env var `DASHSCOPE_API_KEY`.
+检查启动应用时设置的环境变量 `DASHSCOPE_API_KEY` 是否正确。
+Check the environment variable `DASHSCOPE_API_KEY`.
 </details>
 
 <details>

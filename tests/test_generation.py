@@ -1,3 +1,4 @@
+import os
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -17,6 +18,17 @@ def successful_response():
     )
 
 
+class CredentialTests(unittest.TestCase):
+    def test_missing_key_stops_before_encoding_or_submitting(self):
+        with patch.dict(os.environ, {"DASHSCOPE_API_KEY": "  "}), \
+                patch.object(core, "image_to_base64_url") as encode, \
+                patch.object(core.MultiModalConversation, "call") as call:
+            with self.assertRaisesRegex(core.gr.Error, "DASHSCOPE_API_KEY"):
+                core.infer_camera_edit(Image.new("RGB", (8, 8)))
+            encode.assert_not_called()
+            call.assert_not_called()
+
+
 class GenerationSizeTests(unittest.TestCase):
     def test_upload_keeps_both_dimensions_positive(self):
         for shape, expected in [((1, 256), "8*1024"), ((256, 1), "1024*8"),
@@ -31,6 +43,7 @@ class GenerationSizeTests(unittest.TestCase):
             call.assert_not_called()
 
 
+@patch.dict(os.environ, {"DASHSCOPE_API_KEY": "offline-test"})
 class GenerationSeedTests(unittest.TestCase):
     def test_batch_runs_the_exact_sequence_checked_before_generation(self):
         keys = ["front", "right"]
@@ -100,6 +113,7 @@ class GenerationSeedTests(unittest.TestCase):
             call.assert_not_called()
 
 
+@patch.dict(os.environ, {"DASHSCOPE_API_KEY": "offline-test"})
 class GenerationResponseTests(unittest.TestCase):
     def test_find_image_after_text_without_another_request(self):
         response = successful_response()
