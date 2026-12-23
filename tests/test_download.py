@@ -1,8 +1,9 @@
 import tempfile
 import unittest
+from http.client import HTTPResponse
 from io import BytesIO
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import core
 
@@ -23,6 +24,24 @@ class DownloadTests(unittest.TestCase):
             with patch.object(core.urllib.request, "urlopen", return_value=Interrupted(b"partial")):
                 self.assertIsNone(core.download_image_to_temp("https://example.invalid"))
                 self.assertEqual(list(Path(folder).iterdir()), [])
+
+    def test_http_eof_must_match_the_advertised_length(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(tempfile, "tempdir", folder):
+            for length in (5, 10):
+                with self.subTest(length=length):
+                    header = f"HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n"
+                    sock = Mock()
+                    sock.makefile.return_value = BytesIO(header.encode("ascii") + b"image")
+                    response = HTTPResponse(sock)
+                    response.begin()
+                    with patch.object(core.urllib.request, "urlopen", return_value=response):
+                        path = core.download_image_to_temp("https://example.invalid")
+                    if length == 5:
+                        self.assertEqual(Path(path).read_bytes(), b"image")
+                        Path(path).unlink()
+                    else:
+                        self.assertIsNone(path)
+                    self.assertEqual(list(Path(folder).iterdir()), [])
 
     def test_success_retains_complete_file_for_gradio(self):
         data = b"png" * 100000

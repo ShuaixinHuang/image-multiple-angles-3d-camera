@@ -255,7 +255,11 @@ def download_image_to_temp(url, prefix="result"):
         with urllib.request.urlopen(url, timeout=60) as r:
             with tempfile.NamedTemporaryFile(suffix=".png", prefix=f"{prefix}_", delete=False) as f:
                 path = f.name
+                # HTTPResponse.read(size) can return EOF without raising IncompleteRead.
+                expected = getattr(r, "length", None)
                 shutil.copyfileobj(r, f)
+                if isinstance(expected, int) and f.tell() != expected:
+                    raise OSError("Incomplete image download")
         return path
     except Exception:
         if path is not None:
