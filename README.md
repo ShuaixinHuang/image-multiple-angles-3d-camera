@@ -6,7 +6,7 @@
 
 # 🎬 3D Camera Control · Multi-Angle Image Generation
 
-**一键生成任意相机视角的图像 · 中英双语 Web 应用**
+**一键生成任意相机视角的图像 · 中文 / English / 日本語**
 
 [![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Gradio](https://img.shields.io/badge/Gradio-6.31+-FF7100?logo=gradio&logoColor=white)](https://www.gradio.app/)
@@ -18,10 +18,11 @@
 ---
 
 > 🎯 通过 **3D 交互控件**或**滑块**调整相机方位角 / 仰角 / 距离，一键生成对应视角的新图像。
-> 基于 Three.js 构建，支持中英双语界面切换，默认接入 Qwen-Image-Edit-Plus 后端。
+> 基于 Three.js 构建，可在启动时选择中文、英文或日文界面，默认接入 Qwen-Image-Edit-Plus 后端。
 
 > 💡 **可替换后端 / Pluggable Backend**
-> 项目不绑定单一模型——替换 [`core.py`](core.py) 中的 `infer_camera_edit` 函数即可接入任意图像编辑模型。
+> 单张和批量生成共用 [`core.infer_camera_edit`](core.py)。启动前替换它即可接入其他图像编辑模型。
+> Both single and batch generation use `core.infer_camera_edit`. Set it once before launching the UI.
 > ⚠️ 基于视角 prompt 的精确角度控制是 Qwen-Image-Edit-Plus 的特色能力，其他模型可能无法精确还原指定视角。
 
 ## 📑 目录 / Table of Contents
@@ -37,6 +38,8 @@
 | [📦 项目结构](#-项目结构--project-structure) | [📦 Structure](#-项目结构--project-structure) |
 | [🗂️ 架构说明](#️-架构说明--architecture) | [🗂️ Architecture](#️-架构说明--architecture) |
 | [❓ FAQ](#-faq) | [❓ FAQ](#-faq) |
+| [贡献指南](CONTRIBUTING.md) | [Contributing](CONTRIBUTING.md) |
+| [MIT 许可证](LICENSE) | [MIT License](LICENSE) |
 
 ---
 
@@ -101,18 +104,18 @@ Three.js 构建的相机控制器，拖拽彩色手柄即可调整视角，相�
 <tr>
 <td width="50%" valign="top">
 
-### 🌐 中英双语
-同一份核心代码，运行即可切换中英文界面，新增语言只需翻译文案字典。
+### 🌐 中文 / English / 日本語
+启动时用 `zh`、`en` 或 `ja` 选择语言。发送给模型的相机提示词保持英文。
 
-**Bilingual UI** — One core, switchable ZH/EN UI; add languages by translating one dict.
+**Languages** — Choose Chinese, English or Japanese at launch. Camera prompts stay in English.
 
 </td>
 <td width="50%" valign="top">
 
 ### 📚 历史画廊
-独立 Tab 页大图浏览本会话所有生成结果，支持下载与清空。
+选择本次会话的记录，复用参数、删除单张结果，或将图片和参数打包下载。
 
-**History Gallery** — Dedicated tab with large thumbnails, download & clear.
+**History Gallery** — Reuse settings, remove a result or export the session as a ZIP.
 
 </td>
 </tr>
@@ -120,9 +123,9 @@ Three.js 构建的相机控制器，拖拽彩色手柄即可调整视角，相�
 <td width="50%" valign="top">
 
 ### 🔀 批量生成
-勾选多个视角，一次批量生成，结果集中展示。
+预览调用次数和顺序，查看逐张进度，中断后可手动补生成未完成的视角。
 
-**Batch Generation** — Select multiple viewpoints and generate them all at once.
+**Batch Generation** — Preview the request count and order, track progress and resume unfinished views.
 
 </td>
 <td width="50%" valign="top">
@@ -151,6 +154,14 @@ The browser preview and API prompt share camera definitions. Azimuth snaps aroun
 
 ## 🚀 快速开始 / Quick Start
 
+**Windows 一键安装 / One-click setup** · 双击 `run_zh.bat` 或 `run_en.bat`，首次运行自动安装依赖并打开浏览器。
+Double-click either launcher to set up Python and open the app.
+
+**Docker Compose** · `docker compose up -d --build` → [http://127.0.0.1:7860](http://127.0.0.1:7860)
+
+两种方式都可无密钥预览。生成图片前请设置 `DASHSCOPE_API_KEY`，详见[部署指南 / Deployment guide](DEPLOYMENT.md)。
+Both support preview without a key. Set `DASHSCOPE_API_KEY` before launch to generate images.
+
 ### 方式一：API 调用（推荐）✅
 
 > 启动快、无需 GPU ｜ Fast startup, no GPU needed
@@ -165,7 +176,8 @@ Register at [Alibaba Cloud Bailian](https://help.aliyun.com/zh/model-studio/get-
 
 **2. 配置 API Key / Configure the Key**
 
-打开 [`core.py`](core.py) 找到 `API_KEY`，或设置环境变量 `DASHSCOPE_API_KEY`：
+启动前设置环境变量 `DASHSCOPE_API_KEY`，请勿将密钥写进源码或提交到仓库。
+Set `DASHSCOPE_API_KEY` in the environment before launch. Keep keys out of source control.
 
 ```powershell
 # Windows PowerShell
@@ -177,7 +189,7 @@ export DASHSCOPE_API_KEY="your-api-key"
 **3. 安装依赖 / Install dependencies**
 
 ```bash
-pip install -r requirements.txt
+python -X utf8 -m pip install -r requirements.txt
 ```
 
 **4. 运行 / Run**
@@ -189,9 +201,10 @@ python app_zh.py
 # 英文版 / English UI
 python app_en.py
 
-# 兼容入口 / Unified entry (默认中文，参数 en 切英文)
+# 兼容入口 / Unified entry
 python app.py            # → 中文
 python app.py en         # → English
+python app.py ja         # → 日本語
 ```
 
 > Windows 用户可直接双击 `run_zh.bat`（中文）或 `run_en.bat`（英文）。
@@ -205,30 +218,40 @@ python app.py en         # → English
 
 ### 方式二：本地部署（可选）
 
-> 无需联网、无调用费用 ｜ Offline, no API fee
-> 需下载约 56 GB 模型、NVIDIA GPU（16 GB+ 显存）｜ ~56 GB download, 16 GB+ VRAM
+> 本地推理不调用 DashScope。首次下载权重和加载 Three.js CDN 需要网络。
+> Local inference skips DashScope. Initial model downloads and the Three.js CDN require a connection.
 
 <details>
 <summary><b>📖 展开查看本地部署步骤 / Expand for local deployment</b></summary>
 
 **硬件要求 / Hardware**
-- NVIDIA GPU（建议 RTX 3090+）
-- 16 GB+ 显存 / 60 GB+ 可用磁盘
+- NVIDIA GPU（示例将整个模型加载到显存，显存不足时需另行配置卸载或量化）
+- 约 56 GB 模型下载 / ~56 GB of weights. The example loads the full pipeline onto the GPU.
 
 **步骤 / Steps**
 
 1. 安装完整依赖：
 
 ```bash
-pip install -r requirements.txt
+python -X utf8 -m pip install -r requirements.txt
 pip install gradio diffusers transformers accelerate peft safetensors sentencepiece torchvision
 ```
 
-2. 在 [`core.py`](core.py) 中替换 `infer_camera_edit` 为本地推理：
+2. 将以下示例保存到项目根目录的 `app_local.py`，保留原有云端入口。
+   Save this example as `app_local.py` next to [`app.py`](app.py).
+   The backend receives the original image and returns the result, actual seed and prompt for each view.
 
 ```python
+import random
+
+import gradio as gr
 import torch
 from diffusers import QwenImageEditPlusPipeline
+from PIL import Image
+
+import core
+import generation_recipes
+from app import main
 
 dtype = torch.bfloat16
 device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -248,9 +271,43 @@ pipe.load_lora_weights(
     adapter_name="angles",
 )
 pipe.set_adapters(["lightning", "angles"], adapter_weights=[1.0, 1.0])
+
+
+def infer_local(image, azimuth=0, elevation=0, distance=1.0, seed=0,
+                randomize_seed=True, size="1024*1024", negative_prompt=" "):
+    if image is None:
+        raise gr.Error("IMAGE_REQUIRED")
+    core.validate_generation_settings(seed, randomize_seed, size)
+    prompt = core.build_camera_prompt(azimuth, elevation, distance)
+    actual_seed = random.randint(0, core.MAX_SEED) if randomize_seed else int(seed)
+    width, height = map(int, size.split("*"))
+    try:
+        if isinstance(image, Image.Image):
+            rgb = image.convert("RGB")
+        else:
+            with Image.open(image) as source:
+                rgb = source.convert("RGB")
+        result = pipe(
+            image=[rgb], prompt=prompt, negative_prompt=negative_prompt or " ",
+            width=width, height=height, num_inference_steps=4, true_cfg_scale=1.0,
+            generator=torch.Generator(device=device).manual_seed(actual_seed),
+        ).images[0]
+    except Exception as exc:
+        raise gr.Error(f"CALL_FAILED:{exc}") from exc
+    return result, actual_seed, prompt
+
+
+if __name__ == "__main__":
+    core.infer_camera_edit = infer_local
+    generation_recipes.MODEL = "Qwen/Qwen-Image-Edit-2511"
+    main()
 ```
 
-3. 运行 / Run: `python app_zh.py` 或 `python app_en.py`
+3. 运行本地示例 / Run locally: `python app_local.py` (中文) / `python app_local.py en` (English).
+
+此入口不需要 `DASHSCOPE_API_KEY`，即使已设置也不会自动回退到云端。原来的 `app.py`、`app_zh.py` 和 `app_en.py` 仍使用 DashScope。
+The local entry point never falls back to DashScope, even if a key is present.
+The original entry points still use DashScope.
 
 </details>
 
@@ -269,6 +326,24 @@ pipe.set_adapters(["lightning", "angles"], adapter_weights=[1.0, 1.0])
 
 > 📌 距离通过下方滑块控制（连续微调，步长 0.05），不再使用 3D 手柄。
 > Distance is controlled via the slider (continuous, step 0.05), not a 3D handle.
+
+### 快捷操作 / Camera shortcuts
+
+用 Tab 键聚焦 3D 预览后，左右键旋转 45°，上下键调整仰角 30°，`+` 和 `-` 调整距离，Home 恢复默认机位。展开「我的机位」可在当前会话保存、切换和移除自定义机位。预览加载失败时仍可使用滑块。
+
+Tab to the 3D preview. Left/right rotate by 45°, up/down change elevation by 30°, `+` and `-` zoom in and out, and Home resets the pose. **My camera poses** saves angles and distance for this session. Sliders also work without the preview.
+
+### 批量续作 / Resume a batch
+
+勾选视角后先核对调用次数和顺序。若已有成功结果，随后某个视角失败，点击「仅补生成剩余…」会从失败的视角继续，沿用中断时的尺寸、种子模式和负向提示词。请保留同一张输入图。点击「开始新批次」会重新请求全部勾选项。超时的请求可能已计费，程序不会自动重试。
+
+Check the planned calls before starting. If a view fails after earlier successes, **Resume remaining views** retries the failed view and proceeds in order using the original size, seed mode and negative prompt. Keep the same input image. **Start new batch** requests every checked view again. A timeout may already have incurred a charge, so retries are manual.
+
+### 历史记录与导出 / History and export
+
+从历史记录中选择一张图可回填参数，不会触发生成。原图需自行提供。打包时按从新到旧的顺序为每个结果生成同名 PNG 和 JSON。参数文件包含提示词，分享前请检查内容。请在临时图片链接过期前导出。清空历史也会丢弃待续作批次。
+
+Select a history entry to restore settings without generating an image. Supply the original input separately. The ZIP pairs each PNG with a matching JSON file, newest first. Check the prompts before sharing and export before temporary links expire. Clearing history also discards the paused batch.
 
 ### 💾 保存与复用生成参数 / Save and reuse settings
 
@@ -295,7 +370,15 @@ generation mean identical pixels are not guaranteed.
 
 ```bash
 python -m unittest discover -s tests -v
+python benchmark_batch.py
 ```
+
+DashScope 批量生成时，每张输入图只做一次 RGB 转换和 PNG、Base64 编码。每个视角仍独立调用模型。
+`benchmark_batch.py` 使用仓库的 `1.png` 和六个预设，模拟接口响应。预热一轮后，报告九轮本地耗时的中位数。
+
+Each DashScope batch encodes the input once and sends a separate request for each view.
+The benchmark uses `1.png` and all six presets with a mocked provider. It reports
+median local batch time over nine runs after one warm-up.
 
 ## 🖼️ 效果展示 / Demo
 
@@ -309,13 +392,16 @@ python -m unittest discover -s tests -v
 
 ```
 image-multiple-angles-3d-camera/
-├── 📄 app.py              # 兼容入口（默认中文，参数 en 切换英文）
+├── 📄 app.py              # 兼容入口 / zh, en, ja
 ├── 📄 app_zh.py           # 中文版入口 / Chinese UI entry
 ├── 📄 app_en.py           # 英文版入口 / English UI entry
+├── 📄 app_ja.py           # 日文界面 / Japanese UI
+├── 📄 workflow_ui.py      # 批量、历史与机位 / Batch, history and camera controls
+├── 📄 session_results.py  # 会话结果和 ZIP 导出 / Session results and ZIP export
 ├── 🧠 core.py             # 共享核心（3D 控件 / API / 工具 / CSS / JS）
 ├── 📐 camera_geometry.py  # 前后端共用相机参数与吸附规则 / Shared camera geometry
 ├── 📄 generation_recipes.py # 生成参数 JSON 导出、校验与回填 / Settings round-trip
-├── 🧪 tests/              # 种子、参数与中英文界面回归 / Regression tests
+├── 🧪 tests/              # 种子、参数与多语言界面回归 / Regression tests
 ├── 📋 requirements.txt    # 依赖列表 / Dependencies
 ├── 📖 README.md           # 本文档 / This file
 ├── 🖼️ 1.png               # 示例图 / Demo image
@@ -326,7 +412,7 @@ image-multiple-angles-3d-camera/
 
 ## 🗂️ 架构说明 / Architecture
 
-为同时支持中英双语且避免重复维护 3D 控件与 API 逻辑，项目采用分层设计：
+各语言共用 3D 控件、API、批量生成和历史记录逻辑。
 
 ```
         ┌─────────────┐
@@ -336,7 +422,7 @@ image-multiple-angles-3d-camera/
        ┌───────┴───────┐
        ▼               ▼
  ┌──────────┐    ┌──────────┐
- │ app_zh.py│    │ app_en.py│   ← 仅含界面文案与布局 / UI strings + layout
+ │ app_zh.py│    │ app_en.py│ ← app_ja.py
  └─────┬────┘    └─────┬────┘
        └────────┬───────┘
                 ▼
@@ -349,16 +435,16 @@ image-multiple-angles-3d-camera/
           └──────────┘
 ```
 
-> 新增一种语言只需复制 `app_zh.py` 并翻译文案字典 `T = { ... }`，无需改动 `core.py`。
-> To add a language, copy `app_zh.py` and translate the `T = { ... }` dict — no `core.py` changes needed.
+> 新增语言可参考 `app_ja.py`，翻译文案字典并在 `app.py` 注册语言代码。
+> To add a language, follow `app_ja.py`, translate its dictionary and register the language code in `app.py`.
 
 ## ❓ FAQ
 
 <details>
 <summary><b>报错 <code>API_ERROR:InvalidApiKey</code> / API key invalid?</b></summary>
 
-检查 [`core.py`](core.py) 中的 `API_KEY` 或环境变量 `DASHSCOPE_API_KEY` 是否正确。
-Check `API_KEY` in `core.py` or env var `DASHSCOPE_API_KEY`.
+检查启动应用时设置的环境变量 `DASHSCOPE_API_KEY` 是否正确。
+Check the environment variable `DASHSCOPE_API_KEY`.
 </details>
 
 <details>
@@ -391,6 +477,10 @@ No. Elevation is limited to -30° ~ 60°, matching the LoRA training range.
 
 ## 🤝 贡献 / Contributing
 
+如何报告问题、在本地运行测试和提交 PR，请参阅[贡献指南](CONTRIBUTING.md)。
+
+See the [contributing guide](CONTRIBUTING.md) to report a bug, run tests locally or open a pull request.
+
 欢迎 Issue 和 PR！特别是 / Issues and PRs welcome! Especially:
 
 - 🌐 新语言界面 / New language UI
@@ -415,7 +505,9 @@ API mode is billed per call; new users get free quota. See
 
 ## 📄 License
 
-MIT License — 可自由使用、修改、分发 ｜ Free to use, modify, and distribute.
+本项目采用 [MIT 许可证](LICENSE)。分发软件副本或其实质性部分时，请保留版权声明和许可声明。
+
+This project uses the [MIT License](LICENSE). Include the copyright and permission notices in all copies or substantial portions of the software.
 
 **作者 / Author:** AI指挥官Felix（全网同名）
 

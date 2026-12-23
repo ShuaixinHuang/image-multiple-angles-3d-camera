@@ -17,16 +17,17 @@ import random
 import tempfile
 import shutil
 import urllib.request
+from dataclasses import dataclass
 from io import BytesIO
 
 import gradio as gr
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 import dashscope
 from dashscope import MultiModalConversation
 
-from generation_recipes import MODEL, make_recipe
+from generation_recipes import MODEL, make_recipe, valid_size
 from camera_geometry import (
     AZIMUTH_MAP, ELEVATION_MAP, DISTANCE_MAP,
     snap_to_nearest, build_camera_prompt, camera_math_js,
@@ -34,12 +35,6 @@ from camera_geometry import (
 
 # DashScope 服务地址
 dashscope.base_http_api_url = 'https://dashscope.aliyuncs.com/api/v1'
-
-# API Key：优先环境变量，其次使用代码内默认值（开源部署请替换为自己的 Key）
-API_KEY = os.environ.get(
-    "DASHSCOPE_API_KEY",
-    "sk-your-api-key-here",
-)
 
 MAX_SEED = np.iinfo(np.int32).max
 
@@ -57,6 +52,12 @@ PRESETS = [
 PRESET_MAP = {key: (az, el, dist) for key, az, el, dist in PRESETS}
 
 
+def _display_image(image):
+    if image.getexif().get(274, 1) in range(2, 9):
+        return ImageOps.exif_transpose(image)
+    return image
+
+
 def image_to_base64_url(image: Image.Image) -> str:
     buffered = BytesIO()
     image.save(buffered, format="PNG")
@@ -69,18 +70,97 @@ def update_dimensions_on_upload(image):
     if image is None:
         return "1024*1024"
     original_width, original_height = image.size
+    if image.getexif().get(274) in (5, 6, 7, 8):
+        original_width, original_height = original_height, original_width
     if original_width > original_height:
         new_width = 1024
         new_height = int(1024 * (original_height / original_width))
     else:
         new_height = 1024
         new_width = int(1024 * (original_width / original_height))
-    new_width = (new_width // 8) * 8
-    new_height = (new_height // 8) * 8
+    new_width = max(8, (new_width // 8) * 8)
+    new_height = max(8, (new_height // 8) * 8)
     return f"{new_width}*{new_height}"
 
 
-def infer_camera_edit(
+@dataclass(frozen=True, repr=False)
+class _PreparedEdit:
+    """同一次生成共享的输入。图片和密钥只保留到本次调用结束。"""
+    api_key: str
+    image_url: str
+    size: str
+    negative_prompt: str
+    fixed_seed: int | None
+
+
+def validate_generation_settings(seed, randomize_seed, size):
+    if not valid_size(size):
+        raise gr.Error("INVALID_SIZE")
+    if not randomize_seed and (
+        isinstance(seed, bool) or not isinstance(seed, (int, float))
+        or not 0 <= seed <= MAX_SEED or int(seed) != seed
+    ):
+        raise gr.Error("INVALID_SEED")
+
+
+def _prepare_edit(image, seed, randomize_seed, size, negative_prompt):
+    api_key = os.environ.get("DASHSCOPE_API_KEY", "").strip()
+    if not api_key:
+        raise gr.Error("API_ERROR:MISSING_KEY:Missing DASHSCOPE_API_KEY")
+
+    if isinstance(image, Image.Image):
+        rgb = _display_image(image).convert("RGB")
+    else:
+        with Image.open(image) as source:
+            rgb = _display_image(source).convert("RGB")
+    return _PreparedEdit(
+        api_key=api_key, image_url=image_to_base64_url(rgb), size=size,
+        negative_prompt=negative_prompt or " ", fixed_seed=None if randomize_seed else int(seed),
+    )
+
+
+def _generate_view(edit: _PreparedEdit, prompt: str):
+    seed = random.randint(0, MAX_SEED) if edit.fixed_seed is None else edit.fixed_seed
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"image": edit.image_url},
+                {"text": prompt},
+            ],
+        }
+    ]
+
+    try:
+        response = MultiModalConversation.call(
+            api_key=edit.api_key,
+            model=MODEL,
+            messages=messages,
+            stream=False,
+            n=1,
+            watermark=False,
+            negative_prompt=edit.negative_prompt,
+            prompt_extend=True,
+            size=edit.size,
+            seed=seed,
+        )
+        if response.status_code == 200:
+            choices = getattr(response.output, "choices", None) or []
+            for choice in choices:
+                for block in choice.message.content or []:
+                    if isinstance(block, dict):
+                        image_url = block.get("image")
+                        if isinstance(image_url, str) and image_url.strip():
+                            return image_url, seed
+            raise gr.Error("NO_OUTPUT_IMAGE")
+        raise gr.Error(f"API_ERROR:{response.code}:{response.message}")
+    except gr.Error:
+        raise
+    except Exception as e:
+        raise gr.Error(f"CALL_FAILED:{e}")
+
+
+def _infer_dashscope(
     image,
     azimuth: float = 0.0,
     elevation: float = 0.0,
@@ -94,47 +174,14 @@ def infer_camera_edit(
     if image is None:
         raise gr.Error("IMAGE_REQUIRED")
     prompt = build_camera_prompt(azimuth, elevation, distance)
+    validate_generation_settings(seed, randomize_seed, size)
+    edit = _prepare_edit(image, seed, randomize_seed, size, negative_prompt)
+    url, actual_seed = _generate_view(edit, prompt)
+    return url, actual_seed, prompt
 
-    if randomize_seed:
-        seed = random.randint(0, MAX_SEED)
-    if isinstance(seed, bool) or not isinstance(seed, (int, float)) or not 0 <= seed <= MAX_SEED or int(seed) != seed:
-        raise gr.Error("INVALID_SEED")
-    seed = int(seed)
 
-    pil_image = image.convert("RGB") if isinstance(image, Image.Image) else Image.open(image).convert("RGB")
-    image_url = image_to_base64_url(pil_image)
-
-    messages = [
-        {
-            "role": "user",
-            "content": [
-                {"image": image_url},
-                {"text": prompt},
-            ],
-        }
-    ]
-
-    try:
-        response = MultiModalConversation.call(
-            api_key=API_KEY,
-            model=MODEL,
-            messages=messages,
-            stream=False,
-            n=1,
-            watermark=False,
-            negative_prompt=negative_prompt or " ",
-            prompt_extend=True,
-            size=size,
-            seed=seed,
-        )
-        if response.status_code == 200:
-            result_url = response.output.choices[0].message.content[0]['image']
-            return result_url, seed, prompt
-        raise gr.Error(f"API_ERROR:{response.code}:{response.message}")
-    except gr.Error:
-        raise
-    except Exception as e:
-        raise gr.Error(f"CALL_FAILED:{e}")
+# Replace this binding to use a custom backend for both single and batch generation.
+infer_camera_edit = _infer_dashscope
 
 
 def batch_infer_camera_edit(
@@ -146,29 +193,54 @@ def batch_infer_camera_edit(
     negative_prompt: str = " ",
     *,
     include_recipes: bool = False,
+    on_partial_error=None,
 ):
     """批量生成多个视角的图像。
 
     返回: (results, final_seed)，include_recipes=True 时附加每张图的参数记录。
-      results = [(image_url, caption), ...]
+      results = [(image_or_url, preset_key), ...]
     """
     if image is None:
         raise gr.Error("IMAGE_REQUIRED")
+    # Validate and execute the same snapshot, even for a one-shot iterable.
+    preset_keys = tuple(preset_keys) if preset_keys is not None else ()
     if not preset_keys:
         raise gr.Error("NO_PRESET")
     if any(key not in PRESET_MAP for key in preset_keys):
         raise gr.Error("NO_PRESET")
 
+    validate_generation_settings(seed, randomize_seed, size)
+    # Select once per batch. Only the built-in backend needs credentials and PNG encoding.
+    infer = infer_camera_edit
+    edit = None
+    if infer is _infer_dashscope:
+        edit = _prepare_edit(image, seed, randomize_seed, size, negative_prompt)
     results = []
     recipes = []
     current_seed = seed
+    progress = gr.Progress()
     for key in preset_keys:
         az, el, dist = PRESET_MAP[key]
-        url, current_seed, prompt = infer_camera_edit(
-            image, az, el, dist, current_seed, randomize_seed, size, negative_prompt
-        )
-        results.append((url, key))
+        position = f"{len(results) + 1}/{len(preset_keys)}"
+        progress((len(results), len(preset_keys)), desc=f"{position} · {az}° / {el}° / ×{dist:g}")
+        try:
+            if edit is not None:
+                prompt = build_camera_prompt(az, el, dist)
+                result, current_seed = _generate_view(edit, prompt)
+            else:
+                result, current_seed, prompt = infer(
+                    image, az, el, dist, seed, randomize_seed, size, negative_prompt
+                )
+        except gr.Error as exc:
+            # Keep the default exception contract for non-UI callers.
+            if not results or on_partial_error is None:
+                raise
+            on_partial_error(key, len(results), exc)
+            break
+        results.append((result, key))
         recipes.append(make_recipe(az, el, dist, current_seed, size, negative_prompt, prompt))
+    if len(results) == len(preset_keys):
+        progress(1.0)
     if include_recipes:
         return results, current_seed, recipes
     return results, current_seed
@@ -206,8 +278,20 @@ CAMERA_3D_JS = r"""
     const promptOverlay = element.querySelector('#prompt-overlay');
     const angleReadout = element.querySelector('#angle-readout');
 
+    function showFallback() {
+        wrapper.setAttribute('role', 'status');
+        wrapper.textContent = props.fallbackText;
+        wrapper.style.cssText = 'padding: 12px; line-height: 1.5;';
+    }
+
+    const deadline = Date.now() + 8000;
     const initScene = () => {
-        if (typeof THREE === 'undefined') { setTimeout(initScene, 100); return; }
+        if (typeof THREE === 'undefined') {
+            if (!wrapper.isConnected) return;
+            if (Date.now() >= deadline) showFallback();
+            else setTimeout(initScene, 100);
+            return;
+        }
 
         const scene = new THREE.Scene();
         scene.background = new THREE.Color(0x1a1a1a);
@@ -216,7 +300,14 @@ CAMERA_3D_JS = r"""
         camera.position.set(4.5, 3, 4.5);
         camera.lookAt(0, 0.75, 0);
 
-        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        let renderer;
+        try {
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+        } catch (error) {
+            console.warn('Camera preview unavailable', error);
+            showFallback();
+            return;
+        }
         renderer.setSize(wrapper.clientWidth, wrapper.clientHeight);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         wrapper.insertBefore(renderer.domElement, promptOverlay);
@@ -253,29 +344,35 @@ CAMERA_3D_JS = r"""
             return new THREE.CanvasTexture(canvas);
         }
 
-        let currentTexture = createPlaceholderTexture();
-        const planeMaterial = new THREE.MeshBasicMaterial({ map: currentTexture, side: THREE.DoubleSide });
-        let targetPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), planeMaterial);
+        const planeMaterial = new THREE.MeshBasicMaterial({ map: createPlaceholderTexture(), side: THREE.DoubleSide });
+        const targetPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), planeMaterial);
         targetPlane.position.copy(CENTER);
         scene.add(targetPlane);
 
+        let textureRequest = 0;
+        function replaceTexture(texture, width, height) {
+            planeMaterial.map.dispose();
+            planeMaterial.map = texture;
+            planeMaterial.needsUpdate = true;
+            targetPlane.geometry.dispose();
+            targetPlane.geometry = new THREE.PlaneGeometry(width, height);
+        }
+
         function updateTextureFromUrl(url) {
+            const request = ++textureRequest;
             if (!url) {
-                planeMaterial.map = createPlaceholderTexture();
-                planeMaterial.needsUpdate = true;
-                scene.remove(targetPlane);
-                targetPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), planeMaterial);
-                targetPlane.position.copy(CENTER);
-                scene.add(targetPlane);
+                replaceTexture(createPlaceholderTexture(), 1.2, 1.2);
                 return;
             }
             const loader = new THREE.TextureLoader();
             loader.crossOrigin = 'anonymous';
             loader.load(url, (texture) => {
+                if (request !== textureRequest) {
+                    texture.dispose();
+                    return;
+                }
                 texture.minFilter = THREE.LinearFilter;
                 texture.magFilter = THREE.LinearFilter;
-                planeMaterial.map = texture;
-                planeMaterial.needsUpdate = true;
                 const img = texture.image;
                 if (img && img.width && img.height) {
                     const aspect = img.width / img.height;
@@ -283,10 +380,9 @@ CAMERA_3D_JS = r"""
                     let planeWidth, planeHeight;
                     if (aspect > 1) { planeWidth = maxSize; planeHeight = maxSize / aspect; }
                     else { planeHeight = maxSize; planeWidth = maxSize * aspect; }
-                    scene.remove(targetPlane);
-                    targetPlane = new THREE.Mesh(new THREE.PlaneGeometry(planeWidth, planeHeight), planeMaterial);
-                    targetPlane.position.copy(CENTER);
-                    scene.add(targetPlane);
+                    replaceTexture(texture, planeWidth, planeHeight);
+                } else {
+                    texture.dispose();
                 }
             }, undefined, (err) => console.error('Failed to load texture:', err));
         }
@@ -407,14 +503,19 @@ CAMERA_3D_JS = r"""
             const elSnap = snapToNearest(elevationAngle, elevationSteps);
             const prompt = '<sks> ' + azimuthNames[azSnap] + ' ' + elevationNames[String(elSnap)] + ' ' + distanceNameOf(distanceFactor);
             if (promptOverlay) promptOverlay.textContent = prompt;
-            if (angleReadout) angleReadout.textContent =
-                'Az ' + Math.round(azimuthAngle) + '°  El ' + Math.round(elevationAngle) + '°  D ' + distanceFactor.toFixed(2);
+            if (angleReadout) {
+                const [az, el, dist] = props.readoutLabels || ['Az', 'El', 'D'];
+                angleReadout.textContent =
+                    az + ' ' + Math.round(azimuthAngle) + '°  ' + el + ' ' + Math.round(elevationAngle) + '°  ' + dist + ' ' + distanceFactor.toFixed(2);
+            }
         }
 
         function updatePropsAndTrigger() {
             const azSnap = snapAzimuth(azimuthAngle);
             const elSnap = snapToNearest(elevationAngle, elevationSteps);
             props.value = { azimuth: azSnap, elevation: elSnap, distance: distanceFactor };
+            // Do not replay our own change over a subsequent drag on the next poll.
+            lastValue = JSON.stringify(props.value);
             trigger('change', props.value);
         }
 
@@ -426,6 +527,13 @@ CAMERA_3D_JS = r"""
         let dragStartDistance = 1.0;
         const intersection = new THREE.Vector3();
         const canvas = renderer.domElement;
+        canvas.tabIndex = 0;
+        canvas.setAttribute('aria-label', props.keyboardHelp);
+        let snapFrame = null;
+        function cancelSnap() {
+            if (snapFrame !== null) cancelAnimationFrame(snapFrame);
+            snapFrame = null;
+        }
 
         function pickHandle(e) {
             const rect = canvas.getBoundingClientRect();
@@ -452,7 +560,8 @@ CAMERA_3D_JS = r"""
                         if (azimuthAngle < 0) azimuthAngle += 360;
                     }
                 } else if (dragTarget.userData.type === 'elevation') {
-                    const plane = new THREE.Plane(new THREE.Vector3(1, 0, 0), -0.8);
+                    // THREE.Plane uses normal.dot(point) + constant = 0.
+                    const plane = new THREE.Plane(new THREE.Vector3(1, 0, 0), -elevationHandle.position.x);
                     if (raycaster.ray.intersectPlane(plane, intersection)) {
                         const relY = intersection.y - CENTER.y;
                         const relZ = intersection.z;
@@ -477,6 +586,7 @@ CAMERA_3D_JS = r"""
         canvas.addEventListener('mousedown', (e) => {
             const intersects = pickHandle(e);
             if (intersects.length > 0) {
+                cancelSnap();
                 isDragging = true;
                 dragTarget = intersects[0].object;
                 dragTarget.material.emissiveIntensity = 1.0;
@@ -506,8 +616,11 @@ CAMERA_3D_JS = r"""
                     if (azimuthAngle >= 360) azimuthAngle -= 360;
                     elevationAngle = startEl + (targetEl - startEl) * ease;
                     updatePositions();
-                    if (t < 1) requestAnimationFrame(animateSnap);
-                    else updatePropsAndTrigger();
+                    if (t < 1) snapFrame = requestAnimationFrame(animateSnap);
+                    else {
+                        snapFrame = null;
+                        updatePropsAndTrigger();
+                    }
                 }
                 animateSnap();
             }
@@ -520,6 +633,7 @@ CAMERA_3D_JS = r"""
             e.preventDefault();
             const intersects = pickHandle(e);
             if (intersects.length > 0) {
+                cancelSnap();
                 isDragging = true; dragTarget = intersects[0].object;
                 dragTarget.material.emissiveIntensity = 1.0;
                 dragTarget.scale.setScalar(1.3);
@@ -531,22 +645,50 @@ CAMERA_3D_JS = r"""
         canvas.addEventListener('touchend', (e) => { e.preventDefault(); onMouseUp(); }, { passive: false });
         canvas.addEventListener('touchcancel', (e) => { e.preventDefault(); onMouseUp(); }, { passive: false });
 
+        canvas.addEventListener('keydown', (event) => {
+            if (isDragging || event.ctrlKey || event.metaKey || event.altKey) return;
+            let az = snapAzimuth(azimuthAngle);
+            let el = snapToNearest(elevationAngle, elevationSteps);
+            let dist = distanceFactor;
+            switch (event.key) {
+                case 'ArrowLeft': az = (az + 315) % 360; break;
+                case 'ArrowRight': az = (az + 45) % 360; break;
+                case 'ArrowUp': el = Math.min(60, el + 30); break;
+                case 'ArrowDown': el = Math.max(-30, el - 30); break;
+                case '+': case '=': dist = Math.max(0.6, dist - 0.05); break;
+                case '-': dist = Math.min(1.8, dist + 0.05); break;
+                case 'Home': az = 0; el = 0; dist = 1; break;
+                default: return;
+            }
+            event.preventDefault();
+            cancelSnap();
+            azimuthAngle = az;
+            elevationAngle = el;
+            distanceFactor = Math.round(dist * 100) / 100;
+            updatePositions();
+            updatePropsAndTrigger();
+        });
+
         updatePositions();
 
+        let frame;
         function render() {
-            requestAnimationFrame(render);
-            renderer.render(scene, camera);
+            frame = requestAnimationFrame(render);
+            if (wrapper.clientWidth && wrapper.clientHeight) renderer.render(scene, camera);
         }
         render();
 
-        new ResizeObserver(() => {
+        const resize = new ResizeObserver(() => {
+            if (!wrapper.clientWidth || !wrapper.clientHeight) return;
             camera.aspect = wrapper.clientWidth / wrapper.clientHeight;
             camera.updateProjectionMatrix();
             renderer.setSize(wrapper.clientWidth, wrapper.clientHeight);
-        }).observe(wrapper);
+        });
+        resize.observe(wrapper);
 
         wrapper._updateFromProps = (newVal) => {
             if (newVal && typeof newVal === 'object') {
+                cancelSnap();
                 azimuthAngle = newVal.azimuth ?? azimuthAngle;
                 elevationAngle = newVal.elevation ?? elevationAngle;
                 distanceFactor = newVal.distance ?? distanceFactor;
@@ -555,6 +697,7 @@ CAMERA_3D_JS = r"""
         };
         wrapper._updateTexture = updateTextureFromUrl;
         wrapper._resetCamera = () => {
+            cancelSnap();
             azimuthAngle = 0; elevationAngle = 0; distanceFactor = 1.0;
             updatePositions();
             updatePropsAndTrigger();
@@ -562,7 +705,26 @@ CAMERA_3D_JS = r"""
 
         let lastImageUrl = props.imageUrl;
         let lastValue = JSON.stringify(props.value);
-        setInterval(() => {
+        const poll = setInterval(() => {
+            if (!wrapper.isConnected || !wrapper.contains(canvas)) {
+                clearInterval(poll);
+                cancelAnimationFrame(frame);
+                cancelSnap();
+                textureRequest++;
+                resize.disconnect();
+                const resources = new Set();
+                scene.traverse(object => {
+                    if (object.geometry) resources.add(object.geometry);
+                    for (const material of [object.material].flat()) {
+                        if (!material) continue;
+                        resources.add(material);
+                        if (material.map) resources.add(material.map);
+                    }
+                });
+                resources.forEach(resource => resource.dispose());
+                renderer.dispose();
+                return;
+            }
             if (props.imageUrl !== lastImageUrl) {
                 lastImageUrl = props.imageUrl;
                 updateTextureFromUrl(props.imageUrl);
@@ -570,12 +732,7 @@ CAMERA_3D_JS = r"""
             const currentValue = JSON.stringify(props.value);
             if (currentValue !== lastValue) {
                 lastValue = currentValue;
-                if (props.value && typeof props.value === 'object') {
-                    azimuthAngle = props.value.azimuth ?? azimuthAngle;
-                    elevationAngle = props.value.elevation ?? elevationAngle;
-                    distanceFactor = props.value.distance ?? distanceFactor;
-                    updatePositions();
-                }
+                wrapper._updateFromProps(props.value);
             }
         }, 100);
     };
@@ -590,8 +747,8 @@ def build_camera_3d_html_template():
     """3D 控件的 HTML 模板（含 prompt 浮层 + 角度读数）。"""
     return """
     <div id="camera-control-wrapper" style="width: 100%; height: 450px; position: relative; background: #1a1a1a; border-radius: 12px; overflow: hidden;">
-        <div id="angle-readout" style="position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,0.7); padding: 6px 10px; border-radius: 6px; font-family: monospace; font-size: 11px; color: #aaa; z-index: 10;">Az 0°  El 0°  D 1.00</div>
-        <div id="prompt-overlay" style="position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.8); padding: 8px 16px; border-radius: 8px; font-family: monospace; font-size: 12px; color: #00ff88; white-space: nowrap; z-index: 10;"></div>
+        <div id="angle-readout" style="position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,0.7); padding: 6px 10px; border-radius: 6px; font-family: monospace; font-size: 11px; color: #aaa; pointer-events: none; z-index: 10;">Az 0°  El 0°  D 1.00</div>
+        <div id="prompt-overlay" style="position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.8); padding: 8px 16px; border-radius: 8px; font-family: monospace; font-size: 12px; color: #00ff88; box-sizing: border-box; width: max-content; max-width: calc(100% - 20px); overflow-wrap: anywhere; text-align: center; pointer-events: none; z-index: 10;"></div>
     </div>
     """
 
@@ -599,7 +756,7 @@ def build_camera_3d_html_template():
 class CameraControl3D(gr.HTML):
     """基于 Three.js 的 3D 相机控制器组件。"""
 
-    def __init__(self, value=None, imageUrl=None, **kwargs):
+    def __init__(self, value=None, imageUrl=None, fallbackText="WebGL unavailable", **kwargs):
         if value is None:
             value = {"azimuth": 0, "elevation": 0, "distance": 1.0}
         super().__init__(
@@ -607,6 +764,7 @@ class CameraControl3D(gr.HTML):
             html_template=build_camera_3d_html_template(),
             js_on_load=CAMERA_3D_JS,
             imageUrl=imageUrl,
+            fallbackText=fallbackText,
             **kwargs
         )
 
@@ -616,6 +774,8 @@ BASE_CSS = """
 #col-container { max-width: 1280px; margin: 0 auto; }
 .dark .progress-text { color: white !important; }
 #camera-3d-control { min-height: 450px; }
+#camera-control-wrapper canvas:focus-visible { outline: 3px solid #79c8ff; outline-offset: -4px; }
+#camera-3d-control:has(#camera-control-wrapper[role="status"]) { min-height: 0; }
 .slider-row { display: flex; gap: 10px; align-items: center; }
 .preset-btn { min-width: 80px !important; }
 .hero-title { text-align: center; padding: 12px 0 4px; }
@@ -641,7 +801,4 @@ def image_to_data_url(image):
     """供 sync_3d_image 使用的工具：PIL 图 → data URL。"""
     if image is None:
         return None
-    buffered = BytesIO()
-    image.save(buffered, format="PNG")
-    img_str = base64.b64encode(buffered.getvalue()).decode()
-    return f"data:image/png;base64,{img_str}"
+    return image_to_base64_url(_display_image(image))

@@ -21,3 +21,41 @@ jobs:
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest discover -s tests -v
       - run: python -m compileall -q core.py camera_geometry.py generation_recipes.py app.py app_zh.py app_en.py
+
+  windows-launchers:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Install into a separate environment
+        run: .\run_zh.bat --install-only
+      - name: Launch both editions without downloading packages again
+        run: |
+          python tests/smoke_deployment.py zh 7860 --windows
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/smoke_deployment.py en 7861 --windows
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Build and check preview mode
+        run: |
+          docker compose up --build --wait --wait-timeout 120
+          test "$(docker compose port camera 7860)" = "127.0.0.1:7860"
+          docker compose exec -T camera sh -ec 'test "$(id -u)" != 0 && test -z "$DASHSCOPE_API_KEY"'
+          python3 tests/smoke_deployment.py zh 7860
+      - name: Check language, runtime key and host port overrides
+        env:
+          CAMERA_LANG: en
+          CAMERA_PORT: '7861'
+          DASHSCOPE_API_KEY: test-only
+        run: |
+          docker compose up --wait --wait-timeout 120
+          docker compose exec -T camera sh -ec 'test "$DASHSCOPE_API_KEY" = test-only'
+          python3 tests/smoke_deployment.py en 7861
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down

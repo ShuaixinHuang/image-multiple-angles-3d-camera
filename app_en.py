@@ -5,8 +5,11 @@ Run this file to launch a fully English web UI.
 All shared logic (3D widget, API call, helpers) is imported from core.py.
 """
 
+from pathlib import Path
+
 import gradio as gr
 
+import core
 from generation_recipes import export_recipes, make_recipe, restore_recipe
 
 from core import (
@@ -16,11 +19,11 @@ from core import (
     PRESET_MAP,
     THREE_JS_HEAD,
     combined_css,
-    infer_camera_edit,
-    batch_infer_camera_edit,
     update_dimensions_on_upload,
     image_to_data_url,
 )
+from session_results import Result
+from workflow_ui import BatchPanel, HistoryPanel, bind_camera_presets
 
 # ====================== English strings ======================
 T = {
@@ -40,7 +43,7 @@ T = {
     "input_panel": "📷 Input & Control",
     "input_label": "Input Image",
     "ctrl_title": "🎮 3D Camera Control",
-    "ctrl_hint": "Drag the colored handles: 🟢 Azimuth / 🩷 Elevation / 🟠 Distance",
+    "ctrl_hint": "Drag the green handle for azimuth and the pink handle for elevation. Use the slider below for distance.",
     "reset_btn": "🔄 Reset View",
     "preset_title": "⚡ Quick Presets",
     "run_btn": "🚀 Generate",
@@ -61,6 +64,7 @@ T = {
     "seed_label": "Seed",
     "randomize_label": "Randomize Seed",
     "size_label": "Output Size",
+    "err_size": "Enter positive dimensions as width*height, e.g. 1024*768.",
     "size_info": "Format: width*height, e.g. 1024*1024",
     "neg_label": "Negative Prompt",
     "neg_info": "Elements you do not want in the result",
@@ -75,6 +79,7 @@ T = {
     },
     "err_no_image": "Please upload an image first",
     "err_api": "API error: {} - {}",
+    "err_no_output": "The service returned no image.",
     "err_call": "Call failed: {}",
     "err_no_preset": "Please select at least one viewpoint",
     "download_label": "Download Result",
@@ -91,9 +96,33 @@ T = {
         ("Aerial view", "aerial"),
         ("Close-up", "closeup"),
     ],
-    "batch_btn": "🚀 Batch Generate",
+    "batch_btn": "Start new batch",
     "batch_gallery": "Batch Results",
-    "batch_default": [],
+    "batch_partial": "{} failed. Batch stopped. Kept the first {} result(s). {}",
+    "select_all": "Select all",
+    "select_none": "Clear selection",
+    "estimate": "Planned model calls · {}　{}",
+    "batch_done": "All {} views completed.",
+    "batch_pending": "{} views completed. Remaining in order: {}. Resuming uses the original image and settings. A timed-out request may already have been billed.",
+    "resume": "Resume remaining views ({})",
+    "wrong_source": "Use the original image to resume, or start a new batch.",
+    "pick_result": "Select an entry or click a thumbnail above",
+    "reuse": "Reuse settings on main tab",
+    "remove": "Remove selected entry",
+    "no_selection": "Select a history entry first.",
+    "export_help": "The ZIP pairs each image with its settings and prompts, newest first. Export before temporary image links expire.",
+    "export": "Prepare history ZIP",
+    "archive": "Download images and settings",
+    "export_error": "Some images could not be read. Temporary links may have expired. Download available images individually.",
+    "my_poses": "My camera poses · this session",
+    "pose_label": "Azimuth / elevation / distance",
+    "save_pose": "Save current pose",
+    "apply_pose": "Apply pose",
+    "remove_pose": "Remove pose",
+    "no_pose": "Choose a saved pose first.",
+    "keys_help": "Focus the preview to use arrow keys for angles, + / − for distance and Home to reset.",
+    "preview_fallback": "3D preview unavailable. Use the sliders below to adjust the camera.",
+    "readout": ["Az", "El", "D"],
     "view_desc": {
         "front": "Front / Eye-level / Medium",
         "right": "Right / Eye-level / Medium",
@@ -108,7 +137,7 @@ T = {
     "tab_main": "🎬 Main",
     "tab_history": "📚 History",
     "history_page_title": "History",
-    "history_page_desc": "All generated results in this session (single and batch). Click an image to enlarge; download via the icon at the top-right corner.",
+    "history_page_desc": "History lasts for this session. Reuse restores settings without calling the model. Supply the original image yourself.",
     "history_empty": "No history yet. Generate some on the Main tab!",
     "view_history_btn": "📚 View History",
     "clear_history_btn": "🗑️ Clear History",
@@ -126,6 +155,10 @@ def make_preset_handler(az, el, dist):
 
 
 def build_ui():
+    return build_localized_ui(T)
+
+
+def build_localized_ui(T):
     with gr.Blocks(title=T["title"]) as demo:
 
         # —— Hero ——
@@ -153,7 +186,7 @@ def build_ui():
 
                         with gr.Accordion(T["example_title"], open=False):
                             gr.Examples(
-                                examples=[["1.png"]],
+                                examples=[[str(Path(__file__).resolve().with_name("1.png"))]],
                                 inputs=image,
                                 cache_examples=False,
                             )
@@ -169,9 +202,12 @@ def build_ui():
 
                         gr.Markdown(f"### {T['ctrl_title']}\n*{T['ctrl_hint']}*")
                         camera_3d = CameraControl3D(
+                            fallbackText=T["preview_fallback"], keyboardHelp=T["keys_help"],
+                            readoutLabels=T["readout"],
                             value={"azimuth": 0, "elevation": 0, "distance": 1.0},
                             elem_id="camera-3d-control",
                         )
+                        gr.Markdown(T["keys_help"])
                         reset_btn = gr.Button(T["reset_btn"], size="sm")
 
                         run_btn = gr.Button(T["run_btn"], variant="primary", size="lg")
@@ -186,6 +222,8 @@ def build_ui():
                             distance_slider = gr.Slider(
                                 label=T["dist_label"], minimum=0.6, maximum=1.8, step=0.05, value=1.0, info=T["dist_info"]
                             )
+                        sliders = [azimuth_slider, elevation_slider, distance_slider]
+                        bind_camera_presets(T, camera_3d, sliders)
 
                     # —— Right: output ——
                     with gr.Column(scale=1, elem_id="col-container"):
@@ -199,17 +237,7 @@ def build_ui():
 
                         view_history_btn = gr.Button(T["view_history_btn"], variant="secondary", size="sm")
 
-                        with gr.Accordion(T["batch_title"], open=False):
-                            gr.Markdown(f"*{T['batch_desc']}*")
-                            batch_check = gr.CheckboxGroup(
-                                choices=T["batch_choices"],
-                                value=T["batch_default"],
-                                label=T["preset_title"],
-                            )
-                            batch_btn = gr.Button(T["batch_btn"], variant="secondary", size="lg")
-                            batch_gallery = gr.Gallery(
-                                label=T["batch_gallery"], columns=3, height=280, show_label=True
-                            )
+                        batch = BatchPanel(T)
 
                         with gr.Accordion(T["adv_title"], open=False):
                             seed = gr.Slider(label=T["seed_label"], minimum=0, maximum=MAX_SEED, step=1, value=0)
@@ -235,11 +263,7 @@ def build_ui():
             # ==================== Tab 2: History ====================
             with gr.Tab(T["tab_history"], id="history"):
                 gr.Markdown(f"# {T['history_page_title']}\n\n{T['history_page_desc']}")
-                history_gallery = gr.Gallery(
-                    label=T["history_label"], columns=3, height=640,
-                    show_label=False, object_fit="contain",
-                )
-                clear_history_btn = gr.Button(T["clear_history_btn"], variant="stop", size="sm")
+                history = HistoryPanel(T)
 
         gr.Markdown(f'<div class="foot-note">{T["foot"]}</div>')
 
@@ -255,9 +279,9 @@ def build_ui():
         def sync_sliders_to_3d(az, el, dist):
             return {"azimuth": az, "elevation": el, "distance": dist}
 
-        def update_3d_image(img):
-            data_url = image_to_data_url(img)
-            return gr.update(imageUrl=data_url)
+        def sync_input_image(img):
+            size_update = gr.skip() if img is None else update_dimensions_on_upload(img)
+            return size_update, gr.update(imageUrl=image_to_data_url(img))
 
         def on_reset():
             return (
@@ -267,15 +291,19 @@ def build_ui():
 
         def on_run(img, az, el, dist, sd, rs, sz, neg, hist_list):
             try:
-                url, new_seed, prompt = infer_camera_edit(
+                url, new_seed, prompt = core.infer_camera_edit(
                     img, az, el, dist, sd, rs, sz, neg
                 )
             except gr.Error as e:
                 msg = str(e.message)
+                if msg == "INVALID_SIZE":
+                    raise gr.Error(T["err_size"])
                 if msg.startswith("INVALID_SEED"):
                     raise gr.Error(T["err_seed"])
                 if msg.startswith("IMAGE_REQUIRED"):
                     raise gr.Error(T["err_no_image"])
+                if msg == "NO_OUTPUT_IMAGE":
+                    raise gr.Error(T["err_no_output"])
                 if msg.startswith("API_ERROR:"):
                     _, code, message = msg.split(":", 2)
                     raise gr.Error(T["err_api"].format(code, message))
@@ -284,7 +312,6 @@ def build_ui():
                 raise
             # Accumulate history
             hist_list = list(hist_list) if hist_list else []
-            hist_list.insert(0, (url, f"seed={new_seed}"))
             # Info card
             view = T["view_desc"].get("custom", "Custom view")
             for k, v in PRESET_MAP.items():
@@ -293,35 +320,40 @@ def build_ui():
                     break
             info = T["info_template"].format(prompt=prompt, seed=new_seed, size=sz, view=view)
             recipe = make_recipe(az, el, dist, new_seed, sz, neg, prompt)
+            hist_list.insert(0, Result(url, f"{view} · seed={new_seed}", recipe))
             return url, new_seed, hist_list, info, export_recipes([recipe])
 
-        def on_batch_run(img, keys, sd, rs, sz, neg, hist_list):
+        def on_batch_run(img, keys, sd, rs, sz, neg, hist_list, *, previous=None):
+            keys = tuple(dict.fromkeys(keys or ()))
+
+            def report_partial(key, count, error):
+                reason = str(error.message).split(":", 1)[-1]
+                gr.Warning(T["batch_partial"].format(T["preset_names"][key], count, reason))
+
             try:
-                results, final_seed, recipes = batch_infer_camera_edit(
-                    img, keys, sd, rs, sz, neg, include_recipes=True
+                results, final_seed, recipes = core.batch_infer_camera_edit(
+                    img, keys, sd, rs, sz, neg, include_recipes=True, on_partial_error=report_partial
                 )
             except gr.Error as e:
                 msg = str(e.message)
+                if msg == "INVALID_SIZE":
+                    raise gr.Error(T["err_size"])
                 if msg.startswith("INVALID_SEED"):
                     raise gr.Error(T["err_seed"])
                 if msg.startswith("IMAGE_REQUIRED"):
                     raise gr.Error(T["err_no_image"])
                 if msg.startswith("NO_PRESET"):
                     raise gr.Error(T["err_no_preset"])
+                if msg == "NO_OUTPUT_IMAGE":
+                    raise gr.Error(T["err_no_output"])
                 if msg.startswith("API_ERROR:"):
                     _, code, message = msg.split(":", 2)
                     raise gr.Error(T["err_api"].format(code, message))
                 if msg.startswith("CALL_FAILED:"):
                     raise gr.Error(T["err_call"].format(msg.split(":", 1)[1]))
                 raise
-            # Accumulate history (batch results prepended)
-            hist_list = list(hist_list) if hist_list else []
-            gallery = []
-            for (url, key), recipe in zip(results, recipes):
-                caption = f"{T['preset_names'].get(key, key)} · seed={recipe['seed']}"
-                gallery.append((url, caption))
-                hist_list.insert(0, (url, caption))
-            return gallery, hist_list, final_seed, export_recipes(recipes)
+            return batch.finish(img, keys, (sd, rs, sz, neg), hist_list,
+                                results, final_seed, recipes, previous)
 
         def on_apply_recipe(text, entry):
             try:
@@ -343,13 +375,15 @@ def build_ui():
             outputs=[azimuth_slider, elevation_slider, distance_slider],
         )
 
-        # Slider release → 3D
-        for slider in [azimuth_slider, elevation_slider, distance_slider]:
-            slider.release(
-                fn=sync_sliders_to_3d,
-                inputs=[azimuth_slider, elevation_slider, distance_slider],
-                outputs=[camera_3d],
-            )
+        # Keyboard edits need not fire a pointer release.
+        gr.on(
+            triggers=[slider.input for slider in sliders],
+            fn=sync_sliders_to_3d,
+            inputs=sliders,
+            outputs=[camera_3d],
+            trigger_mode="always_last",
+            show_progress="hidden",
+        )
 
         # Preset buttons → 3D + sliders
         for btn, handler in zip(preset_buttons, preset_handlers):
@@ -371,47 +405,23 @@ def build_ui():
             fn=on_run,
             inputs=[image, azimuth_slider, elevation_slider, distance_slider, seed, randomize_seed, size, negative_prompt, history_state],
             outputs=[result, seed, history_state, info_box, recipe_json],
-        ).then(
-            fn=lambda h: h,
-            inputs=[history_state],
-            outputs=[history_gallery],
+            concurrency_id="generation",
         )
 
-        # Batch generate
-        batch_btn.click(
-            fn=on_batch_run,
-            inputs=[image, batch_check, seed, randomize_seed, size, negative_prompt, history_state],
-            outputs=[batch_gallery, history_state, seed, recipe_json],
-        ).then(
-            fn=lambda h: h,
-            inputs=[history_state],
-            outputs=[history_gallery],
-        )
+        settings = [seed, randomize_seed, size, negative_prompt]
+        batch.bind(on_batch_run, image, settings, history_state, seed, recipe_json)
+        history.bind(history_state, batch, [camera_3d, *sliders, *settings], recipe_json, recipe_entry, tabs)
 
-        # View history → switch to History tab
         view_history_btn.click(
             fn=lambda: gr.Tabs(selected="history"),
             outputs=[tabs],
         )
 
-        # Clear history
-        clear_history_btn.click(
-            fn=lambda: ([], []),
-            outputs=[history_state, history_gallery],
-        )
-
-        # Upload → auto size + 3D texture
-        image.upload(
-            fn=update_dimensions_on_upload,
+        image.change(
+            fn=sync_input_image,
             inputs=[image],
-            outputs=[size],
-        ).then(
-            fn=update_3d_image,
-            inputs=[image],
-            outputs=[camera_3d],
+            outputs=[size, camera_3d],
         )
-
-        image.clear(fn=lambda: gr.update(imageUrl=None), outputs=[camera_3d])
 
     return demo
 
