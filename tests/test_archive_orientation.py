@@ -4,15 +4,16 @@ import unittest
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
-from PIL import Image
+from PIL import Image, PngImagePlugin
 from generation_recipes import make_recipe
 from session_results import Result, export_history
 
+Transpose = getattr(Image, "Transpose", Image)  # Pillow 9.0 uses module constants.
 TRANSPOSE = {
-    2: Image.Transpose.FLIP_LEFT_RIGHT, 3: Image.Transpose.ROTATE_180,
-    4: Image.Transpose.FLIP_TOP_BOTTOM, 5: Image.Transpose.TRANSPOSE,
-    6: Image.Transpose.ROTATE_270, 7: Image.Transpose.TRANSVERSE,
-    8: Image.Transpose.ROTATE_90,
+    2: Transpose.FLIP_LEFT_RIGHT, 3: Transpose.ROTATE_180,
+    4: Transpose.FLIP_TOP_BOTTOM, 5: Transpose.TRANSPOSE,
+    6: Transpose.ROTATE_270, 7: Transpose.TRANSVERSE,
+    8: Transpose.ROTATE_90,
 }
 
 def export_one(image, path=None):
@@ -56,3 +57,26 @@ class ArchiveOrientationTests(unittest.TestCase):
         self.assertEqual(result.tobytes(), image.tobytes())
         self.assertNotIn("exif", info)
         self.assertEqual(image.info["exif"], b"private")
+
+    def test_truncated_tiff_header_does_not_break_history(self):
+        image = Image.new("RGBA", (3, 2), (1, 2, 3, 4))
+        image.info["exif"] = b"Exif\x00\x00II*\x00"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "truncated.png"
+            image.save(path, exif=image.info["exif"])
+            for value in (image, "https://example.invalid/result"):
+                with self.subTest(cached=isinstance(value, str)):
+                    result, info = export_one(value, path)
+                    self.assertEqual(result.tobytes(), image.tobytes())
+                    self.assertNotIn("exif", info)
+
+    def test_bad_raw_exif_profile_does_not_break_history(self):
+        image = Image.new("RGB", (3, 2), "blue")
+        profile = PngImagePlugin.PngInfo()
+        profile.add_text("Raw profile type exif", "\nexif\n       1\ngg\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "malformed.png"
+            image.save(path, pnginfo=profile)
+            result, info = export_one("https://example.invalid/result", path)
+            self.assertEqual(result.tobytes(), image.tobytes())
+            self.assertNotIn("Raw profile type exif", info)

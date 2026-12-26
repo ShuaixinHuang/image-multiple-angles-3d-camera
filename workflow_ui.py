@@ -2,9 +2,13 @@
 
 import gradio as gr
 
-from core import PRESET_MAP
+import core
 from generation_recipes import export_recipes, restore_recipe
 from session_results import PendingBatch, Result, export_history, gallery_items, image_signature
+
+
+def _source_signature(image):
+    return image_signature(image, use_original=core.infer_camera_edit is not core._infer_dashscope)
 
 
 class BatchPanel:
@@ -28,7 +32,7 @@ class BatchPanel:
                 label=text["batch_gallery"], columns=3, height=280, interactive=False,
                 object_fit="contain",
             )
-        all_views.click(lambda: list(PRESET_MAP), outputs=self.check, queue=False)
+        all_views.click(lambda: list(core.PRESET_MAP), outputs=self.check, queue=False)
         clear.click(lambda: [], outputs=self.check, queue=False)
         self.check.change(self.preview, self.check, estimate, queue=False, show_progress="hidden")
 
@@ -47,7 +51,7 @@ class BatchPanel:
         pending = None
         status = self.text["batch_done"].format(len(completed))
         if remaining:
-            pending = PendingBatch(image_signature(image), remaining, settings, completed)
+            pending = PendingBatch(_source_signature(image), remaining, settings, completed)
             status = self.text["batch_pending"].format(
                 len(completed), " → ".join(labels[k] for k in remaining)
             )
@@ -60,7 +64,7 @@ class BatchPanel:
 
     def bind(self, run, image, settings, history, seed, recipe_json):
         def resume_batch(img, pending, hist_list):
-            if not pending or img is None or image_signature(img) != pending.source:
+            if not pending or img is None or _source_signature(img) != pending.source:
                 raise gr.Error(self.text["wrong_source"])
             return run(img, pending.remaining, *pending.settings, hist_list, previous=pending)
 

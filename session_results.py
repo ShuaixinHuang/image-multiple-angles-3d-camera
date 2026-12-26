@@ -7,9 +7,10 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 from zipfile import ZipFile
 
-from PIL import Image, ImageOps
+from PIL import Image
 
 from generation_recipes import export_recipes
+from image_pixels import display_image, orientation, prepare_rgb
 
 
 @dataclass
@@ -25,13 +26,22 @@ def gallery_items(records):
     return [(item.image, item.caption) for item in records]
 
 
-def image_signature(image):
-    """Match a retry to the RGB pixels sent to the provider."""
-    # Match core._prepare_edit: palettes and EXIF orientation affect the pixels.
-    if image.getexif().get(274, 1) in range(2, 9):
-        image = ImageOps.exif_transpose(image)
-    rgb = image.convert("RGB")
-    return rgb.mode, rgb.size, sha256(rgb.tobytes()).digest()
+def image_signature(image, *, use_original=False):
+    """Compare the pixels available to the selected inference backend."""
+    if use_original:
+        # Custom backends receive the original PIL image, including any alpha channel.
+        digest = sha256(image.tobytes())
+        if image.palette is not None or "transparency" in image.info:
+            digest.update(image.convert("RGBA").tobytes())
+        return "original", image.mode, image.size, orientation(image), digest.digest()
+
+    pixels = prepare_rgb(image)
+    # An RGB PNG can still carry a transparent color (tRNS), e.g. from a GIF.
+    if "transparency" in pixels.info:
+        rgba = pixels.convert("RGBA")
+        if rgba.getchannel("A").getextrema()[0] < 255:
+            pixels = rgba
+    return pixels.mode, pixels.size, sha256(pixels.tobytes()).digest()
 
 
 @dataclass
@@ -43,14 +53,8 @@ class PendingBatch:
 
 
 def _write_png(image, target):
-    # Keep transparency, but do not copy embedded EXIF or text from the provider.
-    # Keep the displayed orientation when dropping EXIF, including cached JPEGs.
-    try:
-        if image.getexif().get(274, 1) in range(2, 9):
-            image = ImageOps.exif_transpose(image)
-    except SyntaxError:
-        # Malformed EXIF should not prevent exporting otherwise readable pixels.
-        pass
+    # Apply orientation before dropping metadata, without discarding transparency.
+    image = display_image(image)
     alpha = "A" in image.getbands() or "transparency" in image.info
     pixels = image.convert("RGBA" if alpha else "RGB")
     pixels.info.clear()

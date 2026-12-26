@@ -130,6 +130,99 @@ class WorkflowTests(unittest.TestCase):
                         with Image.open(BytesIO(b64decode(url.split(",", 1)[1]))) as sent:
                             self.assertEqual(sent.getpixel((0, 0)), (255, 0, 0))
 
+    @patch.dict(os.environ, {"DASHSCOPE_API_KEY": "offline-test"})
+    def test_gif_transparent_color_changes_the_request_and_blocks_resume(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = []
+            for index in (0, 1):
+                image = Image.new("P", (16, 8))
+                image.putpalette([255, 0, 0, 0, 255, 0] + [0] * 762)
+                image.putpixel((1, 0), 1)
+                path = Path(tmp) / f"{index}.gif"
+                image.save(path, transparency=index, optimize=False)
+                paths.append(path)
+            for app, actions in self.handlers.items():
+                with self.subTest(app=app.__name__), patch.object(core.gr, "Warning"), \
+                        patch.object(core.MultiModalConversation, "call", side_effect=[
+                            successful_response(), TimeoutError(), successful_response()
+                        ]) as provider:
+                    images = []
+                    for path in paths:
+                        with self.uploads[app].preprocess(
+                            ImageData(path=str(path), orig_name=path.name)) as uploaded:
+                            images.append(uploaded.copy())
+                    self.assertEqual(images[0].convert("RGB").tobytes(),
+                                     images[1].convert("RGB").tobytes())
+                    sent = []
+                    for img in images:
+                        data = core._prepare_edit(img, 7, False, "512*768", "").image_url
+                        with Image.open(BytesIO(b64decode(data.split(",", 1)[1]))) as png:
+                            sent.append(png.convert("RGBA").tobytes())
+                    out = actions["on_batch_run"](images[0], ["front", "right"], 7, False,
+                                                  "512*768", "", [])
+                    self.assertNotEqual(sent[0], sent[1])
+                    with self.assertRaises(core.gr.Error) as error:
+                        actions["resume_batch"](images[1], out[3], out[1])
+                    self.assertEqual(error.exception.message, app.T["wrong_source"])
+                    self.assertEqual(provider.call_count, 2)
+                    resumed = actions["resume_batch"](images[0].copy(), out[3], out[1])
+                    self.assertIsNone(resumed[3])
+                    self.assertEqual(provider.call_count, 3)
+
+    def test_custom_backend_resume_keeps_original_alpha_and_orientation(self):
+        for app, actions in self.handlers.items():
+            image = Image.new("RGBA", (8, 4), (255, 0, 0, 255))
+            transparent = image.copy()
+            transparent.putalpha(0)
+            rotated = image.transpose(getattr(Image, "Transpose", Image).ROTATE_90)
+            rotated.getexif()[274] = 6
+            ok = (image, 7, "local")
+            with self.subTest(app=app.__name__), patch.object(core.gr, "Warning"), \
+                    patch.object(core, "infer_camera_edit", side_effect=[
+                        ok, core.gr.Error("interrupted"), ok
+                    ]) as local, patch.object(core.MultiModalConversation, "call") as cloud:
+                out = actions["on_batch_run"](image, ["front", "right"], 7, False,
+                                              "512*768", "", [])
+                for other in (transparent, rotated, image.convert("RGB")):
+                    with self.assertRaises(core.gr.Error) as error:
+                        actions["resume_batch"](other, out[3], out[1])
+                    self.assertEqual(error.exception.message, app.T["wrong_source"])
+                self.assertEqual(local.call_count, 2)
+                self.assertIsNone(actions["resume_batch"](image.copy(), out[3], out[1])[3])
+                self.assertEqual(local.call_count, 3)
+                cloud.assert_not_called()
+
+    def test_resumed_history_exports_oriented_pixels_and_restorable_recipes(self):
+        for app, actions in self.handlers.items():
+            source = Image.new("RGB", (6, 3), "blue")
+            result = Image.new("RGBA", (6, 3), (255, 0, 0, 80))
+            result.putpixel((0, 0), (0, 255, 0, 10))
+            result.getexif()[274] = 6
+            ok = (result, 7, "local")
+            with self.subTest(app=app.__name__), patch.object(core.gr, "Warning"), \
+                    patch.object(core, "infer_camera_edit", side_effect=[
+                        ok, ok, core.gr.Error("interrupted"), ok
+                    ]) as local, patch.object(core.MultiModalConversation, "call") as cloud:
+                single = actions["on_run"](source, 23, 12, 1.25, 7, False, "512*768", "", [])
+                out = actions["on_batch_run"](source, ["front", "right"], 7, False,
+                                              "512*768", "", single[2])
+                history = actions["resume_batch"](source.copy(), out[3], out[1])[1]
+                path = actions["export_results"](history)["value"]
+                with ZipFile(path) as archive:
+                    self.assertEqual(len(archive.namelist()), 6)
+                    poses = [(90, 0, 1.0), (0, 0, 1.0), (45, 0, 1.25)]
+                    for i, pose in enumerate(poses, 1):
+                        stem = f"view-{i:03d}"
+                        recipe = archive.read(stem + ".json").decode()
+                        self.assertEqual(actions["on_apply_recipe"](recipe, 1)[1:4], pose)
+                        with Image.open(BytesIO(archive.read(stem + ".png"))) as saved:
+                            self.assertEqual(saved.size, (3, 6))
+                            self.assertEqual(saved.getpixel((2, 0)), (0, 255, 0, 10))
+                            self.assertNotIn("exif", saved.info)
+                self.assertEqual(result.getexif()[274], 6)
+                self.assertEqual(local.call_count, 4)
+                cloud.assert_not_called()
+
     def test_signature_matches_visible_palette_colors(self):
         red = Image.new("P", (16, 8))
         red.putpalette([255, 0, 0] + [0] * 765)

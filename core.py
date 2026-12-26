@@ -22,11 +22,12 @@ from io import BytesIO
 
 import gradio as gr
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image
 
 import dashscope
 from dashscope import MultiModalConversation
 
+from image_pixels import display_image as _display_image, orientation, prepare_rgb
 from generation_recipes import MODEL, make_recipe, valid_size
 from camera_geometry import (
     AZIMUTH_MAP, ELEVATION_MAP, DISTANCE_MAP,
@@ -52,12 +53,6 @@ PRESETS = [
 PRESET_MAP = {key: (az, el, dist) for key, az, el, dist in PRESETS}
 
 
-def _display_image(image):
-    if image.getexif().get(274, 1) in range(2, 9):
-        return ImageOps.exif_transpose(image)
-    return image
-
-
 def image_to_base64_url(image: Image.Image) -> str:
     buffered = BytesIO()
     image.save(buffered, format="PNG")
@@ -70,7 +65,7 @@ def update_dimensions_on_upload(image):
     if image is None:
         return "1024*1024"
     original_width, original_height = image.size
-    if image.getexif().get(274) in (5, 6, 7, 8):
+    if orientation(image) in (5, 6, 7, 8):
         original_width, original_height = original_height, original_width
     if original_width > original_height:
         new_width = 1024
@@ -108,11 +103,7 @@ def _prepare_edit(image, seed, randomize_seed, size, negative_prompt):
     if not api_key:
         raise gr.Error("API_ERROR:MISSING_KEY:Missing DASHSCOPE_API_KEY")
 
-    if isinstance(image, Image.Image):
-        rgb = _display_image(image).convert("RGB")
-    else:
-        with Image.open(image) as source:
-            rgb = _display_image(source).convert("RGB")
+    rgb = prepare_rgb(image)
     return _PreparedEdit(
         api_key=api_key, image_url=image_to_base64_url(rgb), size=size,
         negative_prompt=negative_prompt or " ", fixed_seed=None if randomize_seed else int(seed),

@@ -247,7 +247,6 @@ import random
 import gradio as gr
 import torch
 from diffusers import QwenImageEditPlusPipeline
-from PIL import Image
 
 import core
 import generation_recipes
@@ -282,11 +281,7 @@ def infer_local(image, azimuth=0, elevation=0, distance=1.0, seed=0,
     actual_seed = random.randint(0, core.MAX_SEED) if randomize_seed else int(seed)
     width, height = map(int, size.split("*"))
     try:
-        if isinstance(image, Image.Image):
-            rgb = image.convert("RGB")
-        else:
-            with Image.open(image) as source:
-                rgb = source.convert("RGB")
+        rgb = core.prepare_rgb(image)
         result = pipe(
             image=[rgb], prompt=prompt, negative_prompt=negative_prompt or " ",
             width=width, height=height, num_inference_steps=4, true_cfg_scale=1.0,
