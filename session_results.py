@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 from zipfile import ZipFile
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 from generation_recipes import export_recipes
 
@@ -26,8 +26,12 @@ def gallery_items(records):
 
 
 def image_signature(image):
-    """Match a retry to the uploaded pixels without retaining the source image."""
-    return image.mode, image.size, sha256(image.tobytes()).digest()
+    """Match a retry to the RGB pixels sent to the provider."""
+    # Match core._prepare_edit: palettes and EXIF orientation affect the pixels.
+    if image.getexif().get(274, 1) in range(2, 9):
+        image = ImageOps.exif_transpose(image)
+    rgb = image.convert("RGB")
+    return rgb.mode, rgb.size, sha256(rgb.tobytes()).digest()
 
 
 @dataclass

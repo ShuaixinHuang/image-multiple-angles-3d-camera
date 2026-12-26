@@ -4,19 +4,21 @@ import json
 import os
 import tempfile
 import unittest
+from base64 import b64decode
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 from PIL import Image
+from gradio.data_classes import ImageData
 
 import app_en
 import app_ja
 import app_zh
 import core
 from generation_recipes import make_recipe, restore_recipe
-from session_results import Result, export_history
+from session_results import Result, export_history, image_signature
 from test_generation import successful_response
 
 
@@ -24,10 +26,13 @@ class WorkflowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.handlers = {}
+        cls.uploads = {}
         for app in (app_en, app_zh, app_ja):
             demo = app.build_ui()
             cls.addClassCleanup(demo.close)
             cls.handlers[app] = {f.fn.__name__: f.fn for f in demo.fns.values() if f.fn}
+            cls.uploads[app] = next(f.inputs[0] for f in demo.fns.values()
+                                   if f.fn and f.fn.__name__ == "on_batch_run")
 
     def test_all_locales_have_the_same_presets_and_reusable_camera_poses(self):
         for app, actions in self.handlers.items():
@@ -85,6 +90,61 @@ class WorkflowTests(unittest.TestCase):
                 with self.assertRaises(core.gr.Error):
                     resume(image, None, history)
                 self.assertEqual(provider.call_count, 5)
+
+    @patch.dict(os.environ, {"DASHSCOPE_API_KEY": "offline-test"})
+    def test_resume_matches_pixels_not_palette_indices(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = []
+            for name, color in (("red", (255, 0, 0)), ("green", (0, 255, 0))):
+                image = Image.new("P", (16, 8))
+                image.putpalette(list(color) + [0] * 765)
+                path = Path(tmp) / f"{name}.gif"
+                image.save(path)
+                paths.append(path)
+            for app, actions in self.handlers.items():
+                with self.subTest(app=app.__name__), patch.object(core.gr, "Warning"), \
+                        patch.object(core.MultiModalConversation, "call", side_effect=[
+                            successful_response(), TimeoutError(), successful_response()
+                        ]) as provider:
+                    images = []
+                    for path in paths:
+                        with self.uploads[app].preprocess(
+                            ImageData(path=str(path), orig_name=path.name)) as uploaded:
+                            images.append(uploaded.copy())
+                    red, green = images
+                    self.assertNotEqual(red.convert("RGB").tobytes(), green.convert("RGB").tobytes())
+                    output = actions["on_batch_run"](red, ["front", "right"], 7, False,
+                                                     "512*768", "", [])
+                    self.assertEqual(output[3].remaining, ("right",))
+                    with self.assertRaises(core.gr.Error):
+                        actions["resume_batch"](green, output[3], output[1])
+                    self.assertEqual(provider.call_count, 2)
+                    gallery, _, _, pending, *_ = actions["resume_batch"](
+                        red.convert("RGB"), output[3], output[1])
+                    self.assertIsNone(pending)
+                    self.assertEqual(len(gallery), 2)
+                    self.assertEqual(provider.call_count, 3)
+                    # All requests must use the same visible image, not merely the same indices.
+                    for call in provider.call_args_list:
+                        url = call.kwargs["messages"][0]["content"][0]["image"]
+                        with Image.open(BytesIO(b64decode(url.split(",", 1)[1]))) as sent:
+                            self.assertEqual(sent.getpixel((0, 0)), (255, 0, 0))
+
+    def test_signature_matches_visible_palette_colors(self):
+        red = Image.new("P", (16, 8))
+        red.putpalette([255, 0, 0] + [0] * 765)
+        green = red.copy()
+        green.putpalette([0, 255, 0] + [0] * 765)
+        self.assertEqual(red.tobytes(), green.tobytes())
+        self.assertNotEqual(image_signature(red), image_signature(green))
+        self.assertEqual(image_signature(red), image_signature(red.convert("RGB")))
+
+    def test_signature_follows_exif_orientation(self):
+        original = Image.new("RGB", (3, 2), "red")
+        rotated = original.copy()
+        rotated.getexif()[274] = 6
+        self.assertNotEqual(image_signature(original), image_signature(rotated))
+        self.assertEqual(image_signature(rotated), image_signature(core._display_image(rotated)))
 
     @patch.dict(os.environ, {"DASHSCOPE_API_KEY": "offline-test"})
     def test_reuse_and_delete_identical_seeds_without_regeneration(self):
