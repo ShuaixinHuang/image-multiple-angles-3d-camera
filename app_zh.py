@@ -10,6 +10,7 @@ from pathlib import Path
 import gradio as gr
 
 import core
+from camera_geometry import snap_camera_angles
 from generation_recipes import export_recipes, make_recipe, restore_recipe
 
 from core import (
@@ -287,6 +288,7 @@ def build_ui():
             )
 
         def on_run(img, az, el, dist, sd, rs, sz, neg, hist_list):
+            az, el = snap_camera_angles(az, el)
             try:
                 url, new_seed, prompt = core.infer_camera_edit(
                     img, az, el, dist, sd, rs, sz, neg

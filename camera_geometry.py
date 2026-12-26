@@ -45,9 +45,14 @@ def snap_to_nearest(value, options, *, period=None):
     )
 
 
+def snap_camera_angles(azimuth, elevation):
+    """Return the discrete angles shared by preview, prompt and saved recipes."""
+    return (snap_to_nearest(azimuth, AZIMUTH_MAP, period=360),
+            snap_to_nearest(elevation, ELEVATION_MAP))
+
+
 def build_camera_prompt(azimuth, elevation, distance):
-    az = snap_to_nearest(azimuth, AZIMUTH_MAP, period=360)
-    el = snap_to_nearest(elevation, ELEVATION_MAP)
+    az, el = snap_camera_angles(azimuth, elevation)
     dist = snap_to_nearest(distance, DISTANCE_MAP)
     return f"<sks> {AZIMUTH_MAP[az]} {ELEVATION_MAP[el]} {DISTANCE_MAP[dist]}"
 
