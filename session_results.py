@@ -44,6 +44,13 @@ class PendingBatch:
 
 def _write_png(image, target):
     # Keep transparency, but do not copy embedded EXIF or text from the provider.
+    # Keep the displayed orientation when dropping EXIF, including cached JPEGs.
+    try:
+        if image.getexif().get(274, 1) in range(2, 9):
+            image = ImageOps.exif_transpose(image)
+    except SyntaxError:
+        # Malformed EXIF should not prevent exporting otherwise readable pixels.
+        pass
     alpha = "A" in image.getbands() or "transparency" in image.info
     pixels = image.convert("RGBA" if alpha else "RGB")
     pixels.info.clear()
